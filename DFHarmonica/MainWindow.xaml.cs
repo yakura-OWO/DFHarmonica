@@ -36,11 +36,13 @@ public partial class MainWindow : Window
     private double _lastFrame, _lastTopmost, _lastStatus;
     private bool _ready;
     private bool _wasListening;
+    private bool _refreshingCombos;
     private bool _seeking; // 使用者正在拖進度條，不要被狀態更新蓋掉
 
     public MainWindow()
     {
         ThemeManager.Apply(ParseMode(_settings.ThemeMode), _settings.Palette);
+        WriteStrings(_settings.Language);
         InitializeComponent();
         _overlay = new OverlayWindow(_settings);
         _music = new MusicPlayer(() => _engine.Snapshot);
@@ -53,7 +55,6 @@ public partial class MainWindow : Window
         SyncThemeControls();
         MigrateRecentToLibrary();
         RefreshLibrary();
-        VersionText.Text = $"v{typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}・不模擬任何輸入";
         SystemEvents.UserPreferenceChanged += OnSystemThemeChanged;
 
         SpeedSlider.Value = _settings.Speed;
@@ -71,8 +72,6 @@ public partial class MainWindow : Window
         HitSoundCheckMain.IsChecked = _settings.HitSoundEnabled;
         MusicModeBox.SelectedItem = MusicModeBox.Items.Cast<ComboBoxItem>()
             .FirstOrDefault(i => (string)i.Tag == _settings.MusicMode) ?? MusicModeBox.Items[1];
-        AudioDeviceText.Text = (_music.Available ? $"配樂：{_music.DeviceName}" : "配樂：找不到 MIDI 合成器，無法播放配樂")
-                               + (_hits.Available ? "" : "\n按鍵音效：無法開啟音訊輸出");
         HintOpacitySlider.Value = _settings.HintOpacity;
         BackgroundDimSlider.Value = _settings.BackgroundDim;
         BackgroundBlurSlider.Value = _settings.BackgroundBlur;
@@ -89,10 +88,11 @@ public partial class MainWindow : Window
         }
 
         _input.LanePressed += OnLanePressed;
+        LangSystem.IsChecked = _settings.Language == "System";
+        LangZh.IsChecked = _settings.Language == "zh-TW";
+        LangEn.IsChecked = _settings.Language == "en";
         _ready = true;
-        ApplySettingsToView();
-        UpdateTransposeText();
-        UpdateElevationText();
+        RefreshLocalizedText();
 
         SourceInitialized += (_, _) =>
         {
@@ -162,10 +162,10 @@ public partial class MainWindow : Window
     {
         bool running = _engine.State is PlayState.Playing or PlayState.Countdown;
         PlayButton.Content = running ? "\uE769" : "\uE768";
-        PlayButton.ToolTip = running ? "暫停" : "開始";
+        PlayButton.ToolTip = Loc.T(running ? "play.pause" : "play.start");
         if (_engine.Notes.Count == 0)
         {
-            StatusText.Text = "尚未載入譜面";
+            StatusText.Text = Loc.T("status.noChart");
             TimeText.Text = "";
             SeekSlider.Maximum = 1;
             SeekSlider.Value = 0;
@@ -173,15 +173,15 @@ public partial class MainWindow : Window
         }
         string state = _engine.State switch
         {
-            PlayState.Idle => "準備就緒",
-            PlayState.Countdown => "倒數中…",
-            PlayState.Playing => _engine.WaitingNote != null ? "跟練：等待按下" : "播放中",
-            PlayState.Paused => "已暫停",
-            PlayState.Finished => "完成！",
+            PlayState.Idle => Loc.T("status.ready"),
+            PlayState.Countdown => Loc.T("status.countdown"),
+            PlayState.Playing => Loc.T(_engine.WaitingNote != null ? "status.waiting" : "status.playing"),
+            PlayState.Paused => Loc.T("status.paused"),
+            PlayState.Finished => Loc.T("status.done"),
             _ => "",
         };
         if (_settings.InputEnabled)
-            state += $"・按對 {_engine.HitCount}/{_engine.PlayableCount}";
+            state += Loc.T("status.hits", _engine.HitCount, _engine.PlayableCount);
         StatusText.Text = state;
         double elapsed = Math.Clamp(_engine.SongTime, 0, _engine.EndTime);
         TimeText.Text = $"{FormatTime(elapsed)} / {FormatTime(_engine.EndTime)}";
@@ -196,7 +196,7 @@ public partial class MainWindow : Window
     {
         if (!_settings.InputEnabled)
         {
-            InputLiveText.Text = "讀鍵關閉中";
+            InputLiveText.Text = Loc.T("input.off");
             return;
         }
         var keys = Enumerable.Range(0, GameKeyMap.LaneCount)
@@ -204,10 +204,10 @@ public partial class MainWindow : Window
             .Select(i => GameKeyMap.LaneLabels[i])
             .ToList();
         var mods = _input.ModsDown;
-        if (mods.HasFlag(Mods.Low)) keys.Add("左鍵");
-        if (mods.HasFlag(Mods.High)) keys.Add("右鍵");
-        if (mods.HasFlag(Mods.Sharp)) keys.Add("中鍵");
-        InputLiveText.Text = $"目前按住：{(keys.Count > 0 ? string.Join(" + ", keys) : "無")}・累計 {_input.PressCount} 次";
+        if (mods.HasFlag(Mods.Low)) keys.Add(Loc.T("input.left"));
+        if (mods.HasFlag(Mods.High)) keys.Add(Loc.T("input.right"));
+        if (mods.HasFlag(Mods.Sharp)) keys.Add(Loc.T("input.middle"));
+        InputLiveText.Text = Loc.T("input.live", keys.Count > 0 ? string.Join(" + ", keys) : Loc.T("input.none"), _input.PressCount);
     }
 
     private static bool IsElevated()
@@ -220,8 +220,8 @@ public partial class MainWindow : Window
     {
         bool elevated = IsElevated();
         ElevationText.Text = elevated
-            ? "✓ 已以系統管理員身分執行"
-            : "⚠ 未以管理員執行，遊戲中可能讀不到鍵";
+            ? Loc.T("input.elevated")
+            : Loc.T("input.notElevated");
         ElevationText.SetResourceReference(TextBlock.ForegroundProperty, elevated ? "SuccessBrush" : "DangerBrush");
         ElevateButton.Visibility = elevated ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -249,7 +249,7 @@ public partial class MainWindow : Window
     {
         var dlg = new OpenFileDialog
         {
-            Filter = "MIDI 檔案 (*.mid;*.midi)|*.mid;*.midi|所有檔案 (*.*)|*.*",
+            Filter = Loc.T("file.midiFilter"),
             InitialDirectory = _settings.LastFolder ?? "",
         };
         if (dlg.ShowDialog(this) != true) return;
@@ -290,7 +290,7 @@ public partial class MainWindow : Window
                                        or UnauthorizedAccessException)
         {
             if (showError)
-                MessageBox.Show(this, $"{Path.GetFileName(source)}\n{ex.Message}", "無法匯入 MIDI",
+                MessageBox.Show(this, $"{Path.GetFileName(source)}\n{ex.Message}", Loc.T("err.importTitle"),
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             return null;
         }
@@ -310,15 +310,14 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException
                                        or UnauthorizedAccessException)
         {
-            MessageBox.Show(this, ex.Message, "無法開啟 MIDI", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, ex.Message, Loc.T("err.openTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         _settings.AddRecent(path);
         _settings.Save();
         RefreshLibrary();
-        SongTitleText.Text = _song.Title;
-        SongTitleText.ToolTip = path;
+        UpdateSongHeader();
         VoiceBox.ItemsSource = _song.Voices;
         VoiceBox.SelectedItem = _song.DefaultVoice; // 觸發 SelectionChanged → 自動移調並建立譜面
         NavPlay.IsChecked = true;
@@ -330,24 +329,22 @@ public partial class MainWindow : Window
         VoiceBox.ItemsSource = null;
         _engine.Load(Array.Empty<ChartNote>());
         _music.Load(null, null, 0);
-        SongTitleText.Text = "尚未開啟曲目";
-        SongTitleText.ToolTip = null;
-        ChartInfoText.Text = "開啟一個 MIDI 檔，程式會自動挑選旋律聲部並移調到口琴音域";
+        UpdateSongHeader();
     }
 
     private void DeleteSong_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not string path) return;
         var answer = MessageBox.Show(this,
-            $"要從曲庫刪除「{Path.GetFileNameWithoutExtension(path)}」嗎？\n\n檔案會移到資源回收筒，可以還原；你原本放在其他地方的檔案不受影響。",
-            "刪除曲目", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+            Loc.T("song.deleteConfirm", Path.GetFileNameWithoutExtension(path)),
+            Loc.T("song.deleteTitle"), MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
         if (answer != MessageBoxResult.OK) return;
 
         if (_song != null && string.Equals(_song.FilePath, path, StringComparison.OrdinalIgnoreCase))
             UnloadSong();
         if (!_library.Delete(path))
         {
-            MessageBox.Show(this, "刪除失敗，檔案可能正在被其他程式使用。", "刪除曲目",
+            MessageBox.Show(this, Loc.T("err.deleteFailed"), Loc.T("song.deleteTitle"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         _settings.RecentFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
@@ -390,20 +387,21 @@ public partial class MainWindow : Window
             {
                 bool current = _song != null && string.Equals(_song.FilePath, f, StringComparison.OrdinalIgnoreCase);
                 var info = new FileInfo(f);
-                string detail = $"{info.Length / 1024.0:0.#} KB・匯入於 {info.CreationTime:yyyy/MM/dd}";
+                string detail = Loc.T("library.detail", info.Length / 1024.0, info.CreationTime);
                 return new LibraryItem(Path.GetFileNameWithoutExtension(f), f,
-                    current ? "目前曲目・" + detail : detail, current ? "\uE768" : "\uE8D6");
+                    current ? Loc.T("library.current") + detail : detail, current ? "\uE768" : "\uE8D6");
             })
             .ToList();
         LibraryList.ItemsSource = items;
         LibraryEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        LibrarySubText.Text = $"共 {items.Count} 首・點一下載入，拖 .mid 進視窗即可匯入";
+        LibrarySubText.Text = Loc.T("library.sub", items.Count);
     }
 
     public sealed record LibraryItem(string Name, string Path, string Info, string Icon);
 
     private void VoiceBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_refreshingCombos) return;
         if (VoiceBox.SelectedItem is not MidiVoice voice) return;
         _transpose = ChartBuilder.SuggestTranspose(voice.Notes);
         RebuildChart();
@@ -440,15 +438,15 @@ public partial class MainWindow : Window
         var chart = _engine.Notes;
         int outOfRange = chart.Count(n => !n.InRange);
         int withMods = chart.Count(n => n.InRange && n.Combo.Mods != Mods.None);
-        string text = $"{chart.Count} 個音・需按滑鼠 {withMods} 個・長度 {FormatTime(_engine.EndTime)}"
-                      + (outOfRange > 0 ? $"・超出音域 {outOfRange} 個（灰色）" : "");
+        string text = Loc.T("chart.info", chart.Count, withMods, FormatTime(_engine.EndTime))
+                      + (outOfRange > 0 ? Loc.T("chart.outOfRange", outOfRange) : "");
         if (_music.Mode == MusicMode.Accompaniment && !_music.HasAccompaniment)
-            text += "・這首只有一個聲部，配樂改播全部聲部";
+            text += Loc.T("chart.singleVoice");
         ChartInfoText.Text = text;
     }
 
     private void UpdateTransposeText() =>
-        TransposeText.Text = _transpose == 0 ? "0" : $"{_transpose:+0;-0} 半音";
+        TransposeText.Text = _transpose == 0 ? "0" : Loc.T("transpose.value", _transpose);
 
     // ───────────── 播放 ─────────────
 
@@ -544,14 +542,13 @@ public partial class MainWindow : Window
     {
         if (!_overlay.IsVisible) SetOverlayVisible(true);
         _overlay.LayoutMode = !_overlay.LayoutMode;
-        LayoutButton.Content = _overlay.LayoutMode ? "完成調整" : "調整版面";
-        LayoutQuickButton.Content = _overlay.LayoutMode ? "\uE73E" : "\uE7C2";
-        LayoutQuickButton.ToolTip = _overlay.LayoutMode ? "完成調整" : "調整懸浮窗版面（拖曳、縮放）";
+        UpdateLayoutButtons();
         if (!_overlay.LayoutMode) _settings.Save();
     }
 
     private void MusicModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_refreshingCombos) return;
         if (MusicModeBox.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
         _music.Mode = Enum.TryParse<MusicMode>(tag, out var m) ? m : MusicMode.All;
         if (!_ready) return;
@@ -621,7 +618,7 @@ public partial class MainWindow : Window
         _engine.FollowMode = _settings.InputEnabled && _settings.FollowMode;
         FollowCheck.IsEnabled = _settings.InputEnabled;
         SpeedText.Text = $"{_settings.Speed:0.00}×";
-        LookAheadText.Text = $"{_settings.LookAheadSeconds:0.##} 秒";
+        LookAheadText.Text = Loc.T("lookAhead.value", _settings.LookAheadSeconds);
         OpacityText.Text = $"{_settings.OverlayOpacity:P0}";
         BackgroundText.Text = $"{_settings.BackgroundOpacity:P0}";
         NoteOpacityText.Text = $"{_settings.NoteOpacity:P0}";
@@ -646,6 +643,74 @@ public partial class MainWindow : Window
 
     // ───────────── 頁面與主題 ─────────────
 
+    private void Lang_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        _settings.Language = sender == LangZh ? "zh-TW" : sender == LangEn ? "en" : "System";
+        _settings.Save();
+        WriteStrings(_settings.Language);
+        RefreshLocalizedText();
+    }
+
+    /// <summary>把目前語言的文字寫進資源，XAML 以 DynamicResource 取用。</summary>
+    private static void WriteStrings(string language)
+    {
+        Loc.SetLanguage(language);
+        var res = Application.Current.Resources;
+        foreach (var key in Loc.Keys) res["L." + key] = Loc.T(key);
+    }
+
+    /// <summary>更新由程式碼設定、不會自動跟著資源變動的文字。</summary>
+    private void RefreshLocalizedText()
+    {
+        VersionText.Text = Loc.T("app.version", typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "");
+        AudioDeviceText.Text = (_music.Available ? Loc.T("audio.music", _music.DeviceName ?? "") : Loc.T("audio.noMusic"))
+                               + (_hits.Available ? "" : "\n" + Loc.T("audio.noHit"));
+        UpdateElevationText();
+        UpdateTransposeText();
+        UpdateSongHeader();
+        UpdateLayoutButtons();
+        ApplySettingsToView();
+        SyncThemeControls();
+        RefreshLibrary();
+        RefreshBackgroundGallery();
+        RegisterHotkeys();
+        UpdateStatus();
+        UpdateInputLive();
+
+        // 下拉選單顯示的是選取當下的文字，要重新選取才會更新
+        _refreshingCombos = true;
+        foreach (ComboBoxItem item in MusicModeBox.Items)
+            item.Content = Loc.T("music." + item.Tag);
+        int mode = MusicModeBox.SelectedIndex;
+        MusicModeBox.SelectedIndex = -1;
+        MusicModeBox.SelectedIndex = mode;
+        if (_song != null)
+        {
+            var voice = VoiceBox.SelectedItem;
+            VoiceBox.ItemsSource = null;
+            VoiceBox.ItemsSource = _song.Voices;
+            VoiceBox.SelectedItem = voice;
+        }
+        _refreshingCombos = false;
+    }
+
+    private void UpdateSongHeader()
+    {
+        SongTitleText.Text = _song?.Title ?? Loc.T("song.none");
+        SongTitleText.ToolTip = _song?.FilePath;
+        if (_song == null) ChartInfoText.Text = Loc.T("song.hint");
+        else UpdateChartInfo();
+    }
+
+    private void UpdateLayoutButtons()
+    {
+        bool on = _overlay.LayoutMode;
+        LayoutButton.Content = Loc.T(on ? "layout.done" : "overlay.layout");
+        LayoutQuickButton.Content = on ? "\uE73E" : "\uE7C2";
+        LayoutQuickButton.ToolTip = Loc.T(on ? "layout.done" : "overlay.layoutTip");
+    }
+
     private void Nav_Checked(object sender, RoutedEventArgs e)
     {
         if (PlayPage == null) return; // InitializeComponent 期間
@@ -668,9 +733,9 @@ public partial class MainWindow : Window
                 Style = (Style)FindResource("Swatch"),
                 GroupName = "Palette",
                 Tag = brush,
-                Content = p.Name,
                 Name = "Palette" + p.Key,
             };
+            rb.SetResourceReference(ContentProperty, "L.palette." + p.Key);
             rb.Checked += (_, _) =>
             {
                 if (_ready) SetTheme(ThemeManager.Mode, p.Key);
@@ -711,7 +776,7 @@ public partial class MainWindow : Window
 
         bool dark = ThemeManager.Current.IsDark;
         QuickThemeIcon.Text = dark ? "\uE706" : "\uE708";
-        QuickThemeText.Text = dark ? "淺色模式" : "深色模式";
+        QuickThemeText.Text = Loc.T(dark ? "theme.toLight" : "theme.toDark");
     }
 
     private void OnSystemThemeChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -730,7 +795,7 @@ public partial class MainWindow : Window
     {
         var dlg = new OpenFileDialog
         {
-            Filter = "圖片 (*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.webp",
+            Filter = Loc.T("file.imageFilter"),
             Multiselect = true,
         };
         if (dlg.ShowDialog(this) != true) return;
@@ -746,7 +811,7 @@ public partial class MainWindow : Window
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
                                            or FileFormatException or ArgumentException)
             {
-                MessageBox.Show(this, $"{Path.GetFileName(file)}\n無法使用這張圖片：{ex.Message}", "主介面背景",
+                MessageBox.Show(this, Loc.T("bg.importError", Path.GetFileName(file), ex.Message), Loc.T("settings.background"),
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
@@ -763,15 +828,15 @@ public partial class MainWindow : Window
     private void DeleteBackground(string path)
     {
         var answer = MessageBox.Show(this,
-            $"要刪除背景圖「{Path.GetFileName(path)}」嗎？\n\n檔案會移到資源回收筒，可以還原；你原本的圖片不受影響。",
-            "刪除背景圖", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+            Loc.T("bg.deleteConfirm", Path.GetFileName(path)),
+            Loc.T("bg.deleteTitle"), MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
         if (answer != MessageBoxResult.OK) return;
 
         bool inUse = string.Equals(_settings.BackgroundImage, path, StringComparison.OrdinalIgnoreCase);
         if (inUse) SelectBackground(null);
         _thumbnails.Remove(path);
         if (!_backgrounds.Delete(path))
-            MessageBox.Show(this, "刪除失敗，檔案可能正在被其他程式使用。", "刪除背景圖",
+            MessageBox.Show(this, Loc.T("err.deleteFailed"), Loc.T("bg.deleteTitle"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         RefreshBackgroundGallery();
     }
@@ -836,14 +901,14 @@ public partial class MainWindow : Window
         {
             Style = (Style)FindResource("TileButton"),
             Width = 122, Height = 69, Margin = new Thickness(0, 0, 10, 10),
-            ToolTip = "匯入圖片（可一次選多張）",
+            ToolTip = Loc.T("bg.addTip"),
             Content = new StackPanel
             {
                 Children =
                 {
                     new TextBlock { Text = "\uE710", Style = (Style)FindResource("Icon"), FontSize = 16,
                         HorizontalAlignment = HorizontalAlignment.Center },
-                    new TextBlock { Text = "匯入", FontSize = 12, Margin = new Thickness(0, 4, 0, 0),
+                    new TextBlock { Text = Loc.T("bg.add"), FontSize = 12, Margin = new Thickness(0, 4, 0, 0),
                         HorizontalAlignment = HorizontalAlignment.Center },
                 },
             },
@@ -861,14 +926,14 @@ public partial class MainWindow : Window
         var face = new Button
         {
             Style = (Style)FindResource("TileButton"),
-            ToolTip = path == null ? "不使用背景圖" : Path.GetFileName(path),
+            ToolTip = path == null ? Loc.T("bg.noneTip") : Path.GetFileName(path),
             BorderThickness = new Thickness(selected ? 3 : 1),
         };
         if (selected) face.SetResourceReference(Control.BorderBrushProperty, "AccentBrush");
 
         if (path == null)
         {
-            face.Content = new TextBlock { Text = "無背景", FontSize = 12 };
+            face.Content = new TextBlock { Text = Loc.T("bg.none"), FontSize = 12 };
         }
         else
         {
@@ -881,7 +946,7 @@ public partial class MainWindow : Window
             catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException
                                            or UnauthorizedAccessException or ArgumentException)
             {
-                face.Content = new TextBlock { Text = "無法讀取", FontSize = 11 };
+                face.Content = new TextBlock { Text = Loc.T("bg.unreadable"), FontSize = 11 };
             }
         }
         face.Click += (_, _) => SelectBackground(path);
@@ -894,7 +959,7 @@ public partial class MainWindow : Window
             {
                 Style = (Style)FindResource("TileDeleteButton"),
                 Content = "\uE711",
-                ToolTip = "刪除這張背景圖",
+                ToolTip = Loc.T("bg.deleteTip"),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(0, 5, 5, 0),
@@ -947,7 +1012,7 @@ public partial class MainWindow : Window
 
         if (Keyboard.Modifiers == ModifierKeys.None && IsGameKey(key))
         {
-            HotkeyErrorText.Text = $"「{gesture}」是口琴或遊戲會用到的按鍵，請換一個（例如 F 鍵或加上 Ctrl）。";
+            HotkeyErrorText.Text = Loc.T("hotkey.gameKey", gesture);
             return;
         }
 

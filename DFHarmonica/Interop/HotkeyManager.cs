@@ -1,5 +1,6 @@
 using System.Windows.Input;
 using System.Windows.Interop;
+using DFHarmonica.Core;
 
 namespace DFHarmonica.Interop;
 
@@ -22,10 +23,10 @@ public sealed class HotkeyManager : IDisposable
     public string? Register(string gesture, Action action)
     {
         if (!TryParse(gesture, out uint mods, out uint vk))
-            return $"無法辨識熱鍵「{gesture}」";
+            return Loc.T("hotkey.unknown", gesture);
         int id = _nextId++;
         if (!Native.RegisterHotKey(_hwnd, id, mods | Native.MOD_NOREPEAT, vk))
-            return $"熱鍵「{gesture}」已被其他程式佔用";
+            return Loc.T("hotkey.taken", gesture);
         _actions[id] = action;
         return null;
     }

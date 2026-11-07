@@ -106,7 +106,7 @@ public sealed class WaterfallView : FrameworkElement
         if (LayoutMode)
         {
             dc.DrawRoundedRectangle(null, b.AccentPen, new Rect(1, 1, w - 2, h - 2), 8, 8);
-            DrawCenteredText(dc, b, $"版面調整模式\n拖曳移動・右下角縮放\n按 {LayoutHotkeyText} 結束", 15,
+            DrawCenteredText(dc, b, Loc.T("view.layoutMode", LayoutHotkeyText), 15,
                 new Rect(0, zone.Top / 2 - 32, w, 70), dpi);
         }
     }
@@ -234,7 +234,7 @@ public sealed class WaterfallView : FrameworkElement
         var mid = new Rect(area.Left, area.Top + area.Height / 2 - 14, area.Width, 30);
         if (engine == null || engine.Notes.Count == 0)
         {
-            DrawCenteredText(dc, b, "請先開啟 MIDI", 17, mid, dpi);
+            DrawCenteredText(dc, b, Loc.T("view.openMidi"), 17, mid, dpi);
             return;
         }
 
@@ -247,9 +247,9 @@ public sealed class WaterfallView : FrameworkElement
         }
         string? msg = engine.State switch
         {
-            PlayState.Idle => $"按 {PlayHotkeyText} 開始",
-            PlayState.Paused => $"已暫停・按 {PlayHotkeyText} 繼續",
-            PlayState.Finished => $"完成！按 {PlayHotkeyText} 再來一次",
+            PlayState.Idle => Loc.T("view.start", PlayHotkeyText),
+            PlayState.Paused => Loc.T("view.paused", PlayHotkeyText),
+            PlayState.Finished => Loc.T("view.finished", PlayHotkeyText),
             _ => null,
         };
         if (msg != null) DrawCenteredText(dc, b, msg, 17, mid, dpi);

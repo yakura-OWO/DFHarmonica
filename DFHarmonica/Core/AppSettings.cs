@@ -36,6 +36,9 @@ public sealed class AppSettings
 
     public string? LastFolder { get; set; }
 
+    /// <summary>System（跟隨 Windows 顯示語言）/ zh-TW / en</summary>
+    public string Language { get; set; } = "System";
+
     /// <summary>System / Light / Dark</summary>
     public string ThemeMode { get; set; } = "System";
     public string Palette { get; set; } = "Terracotta";

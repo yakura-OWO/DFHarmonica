@@ -19,7 +19,7 @@ public sealed class OverlayWindow : Window
     public OverlayWindow(AppSettings settings)
     {
         _settings = settings;
-        Title = "三角洲口琴瀑布提示 - 懸浮窗";
+        SetResourceReference(TitleProperty, "L.overlay.title");
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;

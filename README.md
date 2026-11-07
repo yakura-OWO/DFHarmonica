@@ -21,6 +21,7 @@ DFHarmonica places a transparent overlay directly above the game's harmonica pan
 - **Playback controls**: a seekable progress bar and 0.5×–1.5× speed
 - **Song library**: imported MIDI files stay in the app, ready to load or delete
 - **Appearance**: light and dark modes, four color themes, switchable custom backgrounds, and adjustable overlay and panel transparency
+- **Languages**: English and Traditional Chinese, following the Windows display language by default
 - **Global hotkeys**: customizable, and usable while the game is in the foreground
 
 ## Requirements
@@ -33,15 +34,13 @@ DFHarmonica places a transparent overlay directly above the game's harmonica pan
 
 ## Quick start
 
-The interface is currently available only in Traditional Chinese, so the steps below include the on-screen labels.
-
 1. Download a zip from [Releases](https://github.com/yakura-OWO/Delta-Force_-harmonica_GUI/releases) and extract it. If no release is available yet, see [Building from source](#building-from-source).
 2. Run `DFHarmonica.exe`.
-3. Import a MIDI file on the Library page (「曲庫」), or drag a `.mid` file into the window.
-4. Equip the harmonica in the game. If the overlay is misaligned, click Align to Game Panel (「對齊遊戲面板」), then fine-tune it with Adjust Layout (「調整版面」, F7).
+3. Import a MIDI file on the **Library** page, or drag a `.mid` file into the window.
+4. Equip the harmonica in the game. If the overlay is misaligned, click **Align to game panel**, then fine-tune it with **Adjust layout** (F7).
 5. Press **F8** to start.
 
-To use hit judgment, follow mode, or hit sounds, turn on Enable Key Reading (「啟用讀鍵」). If keys are not detected while the game is in the foreground, click Restart as Administrator (「以管理員身分重新啟動」) and try again.
+To use hit judgment, follow mode, or hit sounds, turn on **Enable key reading**. If keys are not detected while the game is in the foreground, click **Restart as administrator** and try again.
 
 ## Game controls
 
@@ -59,7 +58,7 @@ When a note can be played more than one way, the prompt shows the option with th
 
 ## Default hotkeys
 
-You can change these on the Settings page (「設定」).
+You can change these on the **Settings** page.
 
 | Action | Hotkey |
 |---|---|
@@ -74,7 +73,7 @@ You can change these on the Settings page (「設定」).
 - **Input**: it never presses keys for you.
 - **Key reading**: off by default. When enabled, it uses `GetAsyncKeyState` only to check whether `Z X C V B N M ,` and the three mouse buttons are currently held. Nothing is logged or saved, and keys are not read while the main window is in the foreground. Global hotkeys are registered separately through `RegisterHotKey`.
 - **Local data**: stored in the program folder and not sent anywhere.
-  - `settings.json`: interface and hotkey settings, recent playback order, the current background path, and the last folder you opened
+  - `settings.json`: language, interface, and hotkey settings, recent playback order, the current background path, and the last folder you opened
   - `Songs\`: copies of imported MIDI files
   - `Backgrounds\`: copies of imported background images
 - If the program folder is not writable, `Songs` and `Backgrounds` move to `%LocalAppData%\DFHarmonica\`.
@@ -83,7 +82,7 @@ You can change these on the Settings page (「設定」).
 
 ## Known limitations
 
-- The interface is available only in Traditional Chinese.
+- Windows display languages other than Chinese default to English. Every Chinese display language, including Simplified Chinese, defaults to Traditional Chinese.
 - Automatic alignment is based on measurements from a 16:9 screen and targets the primary monitor. Other aspect ratios or in-game UI scaling may need manual adjustment.
 - Key reading can be affected by game privileges or anti-cheat software, so it is not guaranteed to work in every environment.
 - Backing music uses the MIDI synthesizer built into Windows, so its sound and latency depend on the system.

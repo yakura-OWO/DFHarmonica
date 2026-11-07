@@ -16,14 +16,18 @@ public sealed class MidiNote
 /// <summary>一個 MIDI 軌道中的一個聲道，視為一個可選擇的「聲部」。</summary>
 public sealed class MidiVoice
 {
-    public string Name { get; set; } = "";
+    public string TrackName { get; set; } = "";
+
+    public string Name => TrackName.Length > 0
+        ? Loc.T("voice.named", TrackIndex + 1, TrackName, Channel + 1)
+        : Loc.T("voice.plain", TrackIndex + 1, Channel + 1);
     public int TrackIndex { get; init; }
     public int Channel { get; init; }
     public bool IsDrum => Channel == 9;
     public List<MidiNote> Notes { get; } = new();
 
     public override string ToString() =>
-        $"{Name}（{Notes.Count} 音{(IsDrum ? "，鼓" : "")}）";
+        Loc.T(IsDrum ? "voice.itemDrum" : "voice.item", Name, Notes.Count);
 }
 
 /// <summary>一個聲道事件（音符、音色、控制器、滑音等），用來播放配樂。</summary>
@@ -64,7 +68,7 @@ public static class MidiReader
     public static MidiSong Load(string path)
     {
         if (new FileInfo(path).Length > MaxFileSize)
-            throw new InvalidDataException("檔案太大，不像是 MIDI 檔。");
+            throw new InvalidDataException(Loc.T("midi.tooLarge"));
         var data = File.ReadAllBytes(path);
         try
         {
@@ -72,7 +76,7 @@ public static class MidiReader
         }
         catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentException or OverflowException)
         {
-            throw new InvalidDataException("MIDI 檔案損壞或格式不正確。", ex);
+            throw new InvalidDataException(Loc.T("midi.corrupt"), ex);
         }
     }
 
@@ -81,20 +85,20 @@ public static class MidiReader
         int pos = 0;
 
         if (ReadAscii(data, ref pos, 4) != "MThd")
-            throw new InvalidDataException("這不是標準 MIDI 檔。");
+            throw new InvalidDataException(Loc.T("midi.notMidi"));
         int headerLen = ReadInt32(data, ref pos);
         int headerStart = pos;
         if (headerLen < 6 || headerLen > data.Length - headerStart)
-            throw new InvalidDataException("MIDI 檔頭損壞。");
+            throw new InvalidDataException(Loc.T("midi.badHeader"));
         ReadUInt16(data, ref pos); // format
         int trackCount = ReadUInt16(data, ref pos);
         int division = ReadUInt16(data, ref pos);
         pos = headerStart + headerLen;
 
         if ((division & 0x8000) != 0)
-            throw new NotSupportedException("不支援 SMPTE 時間格式的 MIDI。");
+            throw new NotSupportedException(Loc.T("midi.smpte"));
         if (division == 0)
-            throw new InvalidDataException("MIDI 檔頭的時間解析度是 0，檔案可能損壞。");
+            throw new InvalidDataException(Loc.T("midi.zeroDivision"));
 
         var tempos = new List<(long Tick, int UsPerQuarter)>();
         var voices = new Dictionary<(int Track, int Channel), MidiVoice>();
@@ -132,13 +136,11 @@ public static class MidiReader
         // 音軌名稱可能出現在音符之後，最後才補上
         foreach (var v in list)
         {
-            v.Name = trackNames.TryGetValue(v.TrackIndex, out var tn) && tn.Length > 0
-                ? $"軌 {v.TrackIndex + 1} {tn} / Ch {v.Channel + 1}"
-                : $"軌 {v.TrackIndex + 1} / Ch {v.Channel + 1}";
+            v.TrackName = trackNames.GetValueOrDefault(v.TrackIndex, "");
         }
 
         if (list.Count == 0)
-            throw new InvalidDataException("這個 MIDI 檔裡沒有任何音符。");
+            throw new InvalidDataException(Loc.T("midi.noNotes"));
 
         var events = rawEvents
             .Select(e => new MidiChannelEvent(tempoMap.ToSeconds(e.Tick), e.Track, e.Status, e.D1, e.D2))
@@ -274,7 +276,7 @@ public static class MidiReader
 
     private static string ReadAscii(byte[] d, ref int pos, int n)
     {
-        if (pos + n > d.Length) throw new InvalidDataException("MIDI 檔案不完整。");
+        if (pos + n > d.Length) throw new InvalidDataException(Loc.T("midi.incomplete"));
         var s = Encoding.ASCII.GetString(d, pos, n);
         pos += n;
         return s;
@@ -282,7 +284,7 @@ public static class MidiReader
 
     private static int ReadInt32(byte[] d, ref int pos)
     {
-        if (pos + 4 > d.Length) throw new InvalidDataException("MIDI 檔案不完整。");
+        if (pos + 4 > d.Length) throw new InvalidDataException(Loc.T("midi.incomplete"));
         int v = (d[pos] << 24) | (d[pos + 1] << 16) | (d[pos + 2] << 8) | d[pos + 3];
         pos += 4;
         return v;
@@ -290,7 +292,7 @@ public static class MidiReader
 
     private static int ReadUInt16(byte[] d, ref int pos)
     {
-        if (pos + 2 > d.Length) throw new InvalidDataException("MIDI 檔案不完整。");
+        if (pos + 2 > d.Length) throw new InvalidDataException(Loc.T("midi.incomplete"));
         int v = (d[pos] << 8) | d[pos + 1];
         pos += 2;
         return v;
