@@ -873,10 +873,10 @@ public partial class MainWindow : Window
         bmp.BeginInit();
         bmp.UriSource = new Uri(path);
         bmp.CacheOption = BitmapCacheOption.OnLoad; // 讀完就放開檔案，之後才能刪除
-        // 只指定寬度時高度會等比例跟著變：細長的圖若固定用 maxSide 當寬度會被放大成巨大的影像，
-        // 所以用長邊算縮放比例，而且不超過原始大小
-        double scale = Math.Min(1.0, (double)maxSide / Math.Max(width, height));
-        bmp.DecodePixelWidth = Math.Max(1, (int)Math.Round(width * scale));
+        // 只指定長邊，另一邊由解碼器等比例算出，而且不超過原始大小。
+        // 若一律指定寬度，細長的直圖會被放大，或因寬度最少 1 像素而讓高度幾乎沒縮小。
+        if (width >= height) bmp.DecodePixelWidth = Math.Min(width, maxSide);
+        else bmp.DecodePixelHeight = Math.Min(height, maxSide);
         bmp.EndInit();
         bmp.Freeze();
         return bmp;

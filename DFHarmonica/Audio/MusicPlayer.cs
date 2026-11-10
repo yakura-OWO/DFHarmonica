@@ -57,6 +57,8 @@ public sealed class MusicPlayer : IDisposable
     /// <summary>
     /// 裝置上應該正在響的音，只記錄通過聲部過濾、真的會送出去的音。
     /// KeyDown 為 false 代表鍵已放開、靠延音踏板維持。
+    /// 範圍：同一聲道、同一音高只記一個音（重疊的同音視為重新觸發），
+    /// 也不追蹤選擇性延音踏板（CC66）鎖住的音；這兩種情況在暫停或跳轉後不會完整還原。
     /// </summary>
     private readonly Dictionary<(int Channel, int Pitch), (MidiChannelEvent On, bool KeyDown)> _notes = new();
 
@@ -389,7 +391,9 @@ public sealed class MusicPlayer : IDisposable
         for (int ch = 0; ch < Channels; ch++)
         {
             Raw(0xB0 | ch, 64, 0);   // 放開延音踏板
+            Raw(0xB0 | ch, 66, 0);   // 放開選擇性延音踏板
             Raw(0xB0 | ch, 123, 0);  // 所有音符關閉
+            Raw(0xB0 | ch, 120, 0);  // 所有聲音關閉：不論還有什麼機制維持著音，暫停時一定靜音
         }
     }
 
