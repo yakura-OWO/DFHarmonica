@@ -68,15 +68,23 @@ public abstract class FileLibrary
     /// <summary>把資料夾裡的檔案丟到資源回收筒（可以還原）；資料夾以外的檔案一律不動。</summary>
     public bool Delete(string path)
     {
-        if (!Contains(path) || !File.Exists(path)) return false;
+        string full = Path.GetFullPath(path);
+        string folder = Path.GetFullPath(Folder).TrimEnd(Path.DirectorySeparatorChar);
+        if (!Contains(full) || !File.Exists(full)) return false;
+        // 只刪直接放在資料夾裡的一般檔案。資料夾或檔案本身是連結（junction、符號連結）時，
+        // 路徑字面上在資料夾內，實際位置卻可能在別處，所以一律不動。
+        if (!string.Equals(Path.GetDirectoryName(full), folder, StringComparison.OrdinalIgnoreCase)) return false;
+        if (IsLink(folder) || IsLink(full)) return false;
         var op = new SHFILEOPSTRUCT
         {
             wFunc = FO_DELETE,
-            pFrom = Path.GetFullPath(path) + "\0\0",
+            pFrom = full + "\0\0",
             fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI,
         };
         return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted && !File.Exists(path);
     }
+
+    private static bool IsLink(string path) => File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
 
     private static string? TryPrepare(string folder)
     {

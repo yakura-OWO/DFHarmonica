@@ -90,7 +90,10 @@ public static class MidiReader
         int headerStart = pos;
         if (headerLen < 6 || headerLen > data.Length - headerStart)
             throw new InvalidDataException(Loc.T("midi.badHeader"));
-        ReadUInt16(data, ref pos); // format
+        int format = ReadUInt16(data, ref pos);
+        // format 2 的每一軌是獨立的曲子、各有自己的時間線，疊在一起解析會得到錯的節奏
+        if (format > 1)
+            throw new NotSupportedException(Loc.T("midi.format", format));
         int trackCount = ReadUInt16(data, ref pos);
         int division = ReadUInt16(data, ref pos);
         pos = headerStart + headerLen;

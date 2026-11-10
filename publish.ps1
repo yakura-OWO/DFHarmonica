@@ -64,7 +64,15 @@ $problems = @()
 $problems += Get-ChildItem $stage -Recurse -File -Include 'settings.json', '*.pdb' | ForEach-Object { "不該出現的檔案：$($_.Name)" }
 $problems += Get-ChildItem $stage -Recurse -Directory | Where-Object Name -in 'Songs', 'Backgrounds' | ForEach-Object { "不該出現的資料夾：$($_.Name)" }
 $profile = $env:USERPROFILE
-foreach ($f in Get-ChildItem $stage -Recurse -File) {
+$scan = @(Get-ChildItem $stage -Recurse -File)
+if ($SelfContained) {
+    # 單一 exe 裡的組件經過壓縮，掃描 exe 的位元組看不到裡面的字串。
+    # 本機路徑只可能出現在這次編譯出來的 DFHarmonica.dll，所以另外檢查封裝前的那一份。
+    $unbundled = Join-Path $root 'DFHarmonica\obj\Release\net10.0-windows\win-x64\DFHarmonica.dll'
+    if (-not (Test-Path $unbundled)) { throw "找不到封裝前的組件，無法完成隱私檢查：$unbundled" }
+    $scan += Get-Item $unbundled
+}
+foreach ($f in $scan) {
     $bytes = [IO.File]::ReadAllBytes($f.FullName)
     $text = [Text.Encoding]::UTF8.GetString($bytes) + [Text.Encoding]::Unicode.GetString($bytes)
     if ($text.IndexOf($profile, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $problems += "含有使用者資料夾路徑：$($f.Name)" }
@@ -75,6 +83,7 @@ if ($problems.Count -gt 0) {
     throw '隱私檢查未通過，已中止打包。'
 }
 Write-Host '隱私檢查通過：沒有設定檔、曲庫、背景圖或本機路徑。' -ForegroundColor Green
+if ($SelfContained) { Write-Host '（單一 exe 內的壓縮內容，是以封裝前的 DFHarmonica.dll 檢查；內含的 .NET 與 NAudio 是既有的發行檔，未逐一解開。）' }
 
 # ── 用新的輸出取代舊的 ──
 if (Test-Path $out) {

@@ -149,6 +149,7 @@ public static class Loc
         ["midi.corrupt"] = ("MIDI 檔案損壞或格式不正確。", "The MIDI file is corrupted or has an invalid format."),
         ["midi.notMidi"] = ("這不是標準 MIDI 檔。", "This is not a standard MIDI file."),
         ["midi.badHeader"] = ("MIDI 檔頭損壞。", "The MIDI header is corrupted."),
+        ["midi.format"] = ("不支援 format {0} 的 MIDI（只支援 format 0 和 1）。", "MIDI format {0} is not supported (only formats 0 and 1)."),
         ["midi.smpte"] = ("不支援 SMPTE 時間格式的 MIDI。", "MIDI files with SMPTE timing are not supported."),
         ["midi.zeroDivision"] = ("MIDI 檔頭的時間解析度是 0，檔案可能損壞。", "The MIDI time division is 0, so the file may be corrupted."),
         ["midi.noNotes"] = ("這個 MIDI 檔裡沒有任何音符。", "This MIDI file has no notes."),
