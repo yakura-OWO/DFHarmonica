@@ -140,6 +140,7 @@ public static class Loc
         ["bg.noneTip"] = ("不使用背景圖", "Do not use a background image"),
         ["bg.none"] = ("無背景", "None"),
         ["bg.unreadable"] = ("無法讀取", "Unreadable"),
+        ["bg.tooLarge"] = ("圖片太大（上限 {0} MB、{1} 百萬像素）。", "The image is too large (limit: {0} MB, {1} megapixels)."),
         ["bg.deleteTip"] = ("刪除這張背景圖", "Delete this background"),
         ["hotkey.gameKey"] = ("「{0}」是口琴或遊戲會用到的按鍵，請換一個（例如 F 鍵或加上 Ctrl）。", "\"{0}\" is used by the harmonica or the game. Choose another key, such as a function key or a Ctrl combination."),
         ["hotkey.unknown"] = ("無法辨識熱鍵「{0}」", "Unrecognized hotkey \"{0}\""),

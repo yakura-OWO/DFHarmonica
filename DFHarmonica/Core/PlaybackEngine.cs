@@ -44,8 +44,23 @@ public sealed class PlaybackEngine
     public double CountdownLeft { get; private set; }
     public double Speed { get; set; } = 1.0;
 
+    private bool _followMode;
+
     /// <summary>讀鍵開啟且選擇跟練時為 true。</summary>
-    public bool FollowMode { get; set; }
+    public bool FollowMode
+    {
+        get => _followMode;
+        set
+        {
+            if (_followMode == value) return;
+            _followMode = value;
+            // 播放途中才開啟時，已經過去的音不再等待，否則時間會倒退回第一個沒按到的音
+            if (value)
+                while (_cursor < Notes.Count && Notes[_cursor].Time < SongTime) _cursor++;
+            WaitingNote = null;
+            Publish();
+        }
+    }
 
     /// <summary>跟練模式下正在等待玩家按下的音。</summary>
     public ChartNote? WaitingNote { get; private set; }

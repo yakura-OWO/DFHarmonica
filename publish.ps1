@@ -4,6 +4,8 @@
 
 .DESCRIPTION
     - 用 Release 設定從原始碼重新編譯，不會帶到 bin\ 裡你自己的 settings.json、曲庫(Songs)、背景圖(Backgrounds)。
+    - 先編譯到 dist\.staging，全部檢查通過才取代 dist\DFHarmonica；編譯或檢查失敗時舊的輸出會保留。
+    - 舊的 dist\DFHarmonica 若被執行過而留有設定檔、曲庫或背景圖，整個資料夾會移到資源回收筒（可還原），不會直接刪除。
     - 不產生 .pdb，並把編譯時內嵌的本機路徑改寫成相對路徑。
     - 附上 README、LICENSE 與第三方授權聲明。
     - 打包前檢查輸出資料夾：若出現設定檔、曲庫、背景圖，或含有目前使用者資料夾路徑的檔案，就中止不打包。
@@ -23,20 +25,22 @@ $root = $PSScriptRoot
 $project = Join-Path $root 'DFHarmonica\DFHarmonica.csproj'
 $dist = Join-Path $root 'dist'
 $out = Join-Path $dist 'DFHarmonica'
+$stage = Join-Path $dist '.staging'
 
 [xml]$csproj = Get-Content $project
 $version = ($csproj.Project.PropertyGroup | Where-Object Version | Select-Object -First 1).Version
 $flavor = if ($SelfContained) { 'win-x64-standalone' } else { 'win-x64' }
 $zip = Join-Path $dist "DFHarmonica-$version-$flavor.zip"
 
-if (Test-Path $out) { Remove-Item $out -Recurse -Force }
+# 暫存資料夾只放編譯產物，可以直接清掉
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $dist | Out-Null
 
 $publishArgs = @(
     'publish', $project,
     '-c', 'Release',
     '-r', 'win-x64',
-    '-o', $out,
+    '-o', $stage,
     '-p:DebugType=none',
     '-p:DebugSymbols=false',
     '-p:Deterministic=true',
@@ -53,14 +57,14 @@ Write-Host "編譯中（$flavor）..." -ForegroundColor Cyan
 & dotnet @publishArgs
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失敗（代碼 $LASTEXITCODE）" }
 
-Copy-Item (Join-Path $root 'README.md'), (Join-Path $root 'README.zh-TW.md'), (Join-Path $root 'LICENSE'), (Join-Path $root 'THIRD-PARTY-NOTICES.md') $out
+Copy-Item (Join-Path $root 'README.md'), (Join-Path $root 'README.zh-TW.md'), (Join-Path $root 'LICENSE'), (Join-Path $root 'THIRD-PARTY-NOTICES.md') $stage
 
 # ── 打包前的隱私檢查 ──
 $problems = @()
-$problems += Get-ChildItem $out -Recurse -File -Include 'settings.json', '*.pdb' | ForEach-Object { "不該出現的檔案：$($_.Name)" }
-$problems += Get-ChildItem $out -Recurse -Directory | Where-Object Name -in 'Songs', 'Backgrounds' | ForEach-Object { "不該出現的資料夾：$($_.Name)" }
+$problems += Get-ChildItem $stage -Recurse -File -Include 'settings.json', '*.pdb' | ForEach-Object { "不該出現的檔案：$($_.Name)" }
+$problems += Get-ChildItem $stage -Recurse -Directory | Where-Object Name -in 'Songs', 'Backgrounds' | ForEach-Object { "不該出現的資料夾：$($_.Name)" }
 $profile = $env:USERPROFILE
-foreach ($f in Get-ChildItem $out -Recurse -File) {
+foreach ($f in Get-ChildItem $stage -Recurse -File) {
     $bytes = [IO.File]::ReadAllBytes($f.FullName)
     $text = [Text.Encoding]::UTF8.GetString($bytes) + [Text.Encoding]::Unicode.GetString($bytes)
     if ($text.IndexOf($profile, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $problems += "含有使用者資料夾路徑：$($f.Name)" }
@@ -71,6 +75,23 @@ if ($problems.Count -gt 0) {
     throw '隱私檢查未通過，已中止打包。'
 }
 Write-Host '隱私檢查通過：沒有設定檔、曲庫、背景圖或本機路徑。' -ForegroundColor Green
+
+# ── 用新的輸出取代舊的 ──
+if (Test-Path $out) {
+    # 有人直接執行過 dist\DFHarmonica 裡的程式時，會留下設定檔、匯入的曲子或背景圖
+    $userData = @(Get-ChildItem $out -Force | Where-Object {
+        $_.Name -eq 'settings.json' -or
+        ($_.Name -in 'Songs', 'Backgrounds' -and (Get-ChildItem $_.FullName -Recurse -File -Force | Select-Object -First 1))
+    })
+    if ($userData.Count -gt 0) {
+        Add-Type -AssemblyName Microsoft.VisualBasic
+        [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($out, 'OnlyErrorDialogs', 'SendToRecycleBin')
+        Write-Host "舊的 dist\DFHarmonica 含有使用者資料（$($userData.Name -join '、')），已整個移到資源回收筒，需要時可以還原。" -ForegroundColor Yellow
+    } else {
+        Remove-Item $out -Recurse -Force
+    }
+}
+Move-Item $stage $out
 
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip

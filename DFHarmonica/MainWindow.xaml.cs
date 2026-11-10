@@ -167,8 +167,7 @@ public partial class MainWindow : Window
         {
             StatusText.Text = Loc.T("status.noChart");
             TimeText.Text = "";
-            SeekSlider.Maximum = 1;
-            SeekSlider.Value = 0;
+            SetSeek(1, 0);
             return;
         }
         string state = _engine.State switch
@@ -185,11 +184,7 @@ public partial class MainWindow : Window
         StatusText.Text = state;
         double elapsed = Math.Clamp(_engine.SongTime, 0, _engine.EndTime);
         TimeText.Text = $"{FormatTime(elapsed)} / {FormatTime(_engine.EndTime)}";
-        if (!_seeking)
-        {
-            SeekSlider.Maximum = Math.Max(_engine.EndTime, 0.1);
-            SetSeekValue(elapsed);
-        }
+        if (!_seeking) SetSeek(Math.Max(_engine.EndTime, 0.1), elapsed);
     }
 
     private void UpdateInputLive()
@@ -459,11 +454,22 @@ public partial class MainWindow : Window
 
     private bool _settingSeek;
 
-    private void SetSeekValue(double value)
+    /// <summary>
+    /// 由程式更新進度條。縮小上限時 WPF 會把目前值壓進範圍並觸發 ValueChanged，
+    /// 所以上限和位置都要在旗標保護下設定，才不會被當成使用者跳轉。
+    /// </summary>
+    private void SetSeek(double maximum, double value)
     {
         _settingSeek = true;
-        SeekSlider.Value = value;
-        _settingSeek = false;
+        try
+        {
+            SeekSlider.Maximum = maximum;
+            SeekSlider.Value = value;
+        }
+        finally
+        {
+            _settingSeek = false;
+        }
     }
 
     private void SeekSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -805,7 +811,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                LoadBitmap(file, 0); // 先確認讀得出來
+                LoadBitmap(file, 240); // 先確認讀得出來（以縮圖尺寸解碼）
                 last = _backgrounds.Import(file);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
@@ -841,14 +847,31 @@ public partial class MainWindow : Window
         RefreshBackgroundGallery();
     }
 
-    /// <param name="decodeWidth">解碼寬度；0 表示原尺寸。縮圖用小尺寸省記憶體。</param>
+    private const long MaxImageBytes = 50L * 1024 * 1024;
+    private const long MaxImagePixels = 50_000_000;
+
+    /// <summary>
+    /// 讀取圖片。解碼前先只讀檔頭檢查檔案大小與像素數，超過上限就丟出
+    /// <see cref="NotSupportedException"/>，避免小檔案、超大尺寸的圖片吃光記憶體。
+    /// </summary>
+    /// <param name="decodeWidth">解碼寬度，縮圖用小尺寸省記憶體。</param>
     private static BitmapImage LoadBitmap(string path, int decodeWidth = 2560)
     {
+        bool tooLarge = new FileInfo(path).Length > MaxImageBytes;
+        if (!tooLarge)
+        {
+            using var stream = File.OpenRead(path);
+            var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+            tooLarge = (long)frame.PixelWidth * frame.PixelHeight > MaxImagePixels;
+        }
+        if (tooLarge)
+            throw new NotSupportedException(Loc.T("bg.tooLarge", MaxImageBytes / (1024 * 1024), MaxImagePixels / 1_000_000));
+
         var bmp = new BitmapImage();
         bmp.BeginInit();
         bmp.UriSource = new Uri(path);
         bmp.CacheOption = BitmapCacheOption.OnLoad; // 讀完就放開檔案，之後才能刪除
-        if (decodeWidth > 0) bmp.DecodePixelWidth = decodeWidth;
+        bmp.DecodePixelWidth = decodeWidth;
         bmp.EndInit();
         bmp.Freeze();
         return bmp;
