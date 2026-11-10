@@ -10,7 +10,7 @@
 
 DFHarmonica places a transparent overlay directly above the game's harmonica panel and shows falling key prompts from a MIDI song. You still play every note yourself.
 
-> **This program never simulates keyboard or mouse input.** It does not read or modify game memory, and it has no networking features of its own.
+> **This program never simulates keyboard or mouse input.** It does not read or modify game memory, and it has no telemetry, upload, or download features.
 
 ## Features
 
@@ -69,16 +69,16 @@ You can change these on the **Settings** page.
 
 ## Privacy and security
 
-- **Network**: the program has no networking features of its own and does not upload or download data.
+- **Network**: the program has no telemetry, upload, or download features, and paths stored in its settings file are only used when they point inside its own folders. If you choose a file on a network share yourself, Windows accesses that share to read it.
 - **Input**: it never presses keys for you.
-- **Key reading**: off by default. When enabled, it uses `GetAsyncKeyState` only to check whether `Z X C V B N M ,` and the three mouse buttons are currently held. Nothing is logged or saved, and keys are not read while the main window is in the foreground. Global hotkeys are registered separately through `RegisterHotKey`.
-- **Local data**: stored in the program folder and not sent anywhere.
+- **Key reading**: off by default. When enabled, it uses `GetAsyncKeyState` only to check whether `Z X C V B N M ,` and the three mouse buttons are currently held. Key reading is global: it also applies while other programs are in the foreground, so turn it off when you are not playing. Keys are not read while this program's main window is in the foreground. Only the current key states and a press counter are kept in memory while the program runs. No key history is stored and nothing is written to disk. Global hotkeys are registered separately through `RegisterHotKey`.
+- **Local data**: stored in the program folder. The program does not send it anywhere.
   - `settings.json`: language, interface, and hotkey settings, recent playback order, the current background path, and the last folder you opened
   - `Songs\`: copies of imported MIDI files
   - `Backgrounds\`: copies of imported background images
 - If the program folder is not writable, `Songs` and `Backgrounds` move to `%LocalAppData%\DFHarmonica\`.
-- Deleting a song or background in the app moves only the app's copy to the Recycle Bin. Your original file is not affected.
-- **Full removal**: delete the program folder, and also `%LocalAppData%\DFHarmonica\` if it exists.
+- Deleting a song or background in the app asks Windows to move the app's copy to the Recycle Bin. Your original file is not affected. On drives without a Recycle Bin, Windows may delete the copy permanently.
+- **Removal**: delete the program folder, and also `%LocalAppData%\DFHarmonica\` if it exists. This is ordinary deletion, not secure erasure.
 
 ## Known limitations
 
@@ -123,7 +123,7 @@ Single-exe build (includes the runtime, so the file is larger):
 powershell -ExecutionPolicy Bypass -File publish.ps1 -SelfContained
 ```
 
-The zip is written to `dist\`. The script rebuilds from source and, before packaging, checks that the output contains no settings file, song library, background images, `.pdb` files, or local paths. **Share the zip from `dist\`. Do not package `bin\` or `obj\` directly**, because those folders contain your own settings, library, and local paths.
+The zip is written to `dist\`. The script rebuilds from source and, before packaging, checks that the output contains no settings file, song library, background images, or `.pdb` files, and no user-profile or project paths from the PC that built it. This is a targeted check, not a guarantee that the output holds no personal information. **Share the zip from `dist\`. Do not package `bin\` or `obj\` directly**, because those folders contain your own settings, library, and local paths.
 
 ## Project structure
 

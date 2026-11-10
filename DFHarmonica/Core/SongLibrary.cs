@@ -4,10 +4,10 @@ using System.Runtime.InteropServices;
 namespace DFHarmonica.Core;
 
 /// <summary>程式的曲庫：開啟的 MIDI 會複製一份到 Songs 資料夾。</summary>
-public sealed class SongLibrary() : FileLibrary("Songs", ".mid", ".midi");
+public sealed class SongLibrary() : FileLibrary("Songs", 16 * 1024 * 1024, ".mid", ".midi");
 
 /// <summary>主介面背景圖庫：匯入的圖片都保留在 Backgrounds 資料夾，可隨時切換。</summary>
-public sealed class BackgroundLibrary() : FileLibrary("Backgrounds", ".png", ".jpg", ".jpeg", ".bmp", ".webp");
+public sealed class BackgroundLibrary() : FileLibrary("Backgrounds", 50 * 1024 * 1024, ".png", ".jpg", ".jpeg", ".bmp", ".webp");
 
 /// <summary>
 /// 程式自己管理的檔案資料夾：匯入時複製一份進來（同內容不重複存），
@@ -16,12 +16,14 @@ public sealed class BackgroundLibrary() : FileLibrary("Backgrounds", ".png", ".j
 public abstract class FileLibrary
 {
     private readonly string[] _extensions;
+    private readonly long _maxBytes;
 
     public string Folder { get; }
 
-    protected FileLibrary(string folderName, params string[] extensions)
+    protected FileLibrary(string folderName, long maxBytes, params string[] extensions)
     {
         _extensions = extensions;
+        _maxBytes = maxBytes;
         // 優先放在程式旁邊（可攜）；資料夾不可寫入時改放使用者的 AppData
         Folder = TryPrepare(Path.Combine(AppContext.BaseDirectory, folderName))
                  ?? TryPrepare(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -36,33 +38,64 @@ public abstract class FileLibrary
                 .ToList()
             : Array.Empty<string>();
 
-    public bool Contains(string path) =>
-        Path.GetFullPath(path).StartsWith(Path.GetFullPath(Folder) + Path.DirectorySeparatorChar,
-            StringComparison.OrdinalIgnoreCase);
+    /// <summary>路徑字面上是否在這個資料夾裡。只做字串判斷，不會去碰檔案系統或網路。</summary>
+    public bool Contains(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            return Path.GetFullPath(path).StartsWith(Path.GetFullPath(Folder) + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false; // 不合法的路徑字串
+        }
+    }
 
     /// <summary>
     /// 把檔案複製進來並回傳資料夾裡的路徑。已在資料夾內的檔案直接回傳；
     /// 同名且內容相同就沿用，同名但內容不同則另取「名稱 (2).副檔名」。
+    /// 只接受這個資料夾支援的副檔名與大小；資料夾本身是連結時不寫入。
     /// </summary>
     public string Import(string source)
     {
         if (Contains(source)) return source;
-        Directory.CreateDirectory(Folder);
 
         string name = Path.GetFileNameWithoutExtension(source);
         string ext = Path.GetExtension(source);
-        var bytes = File.ReadAllBytes(source);
-        for (int i = 1; ; i++)
+        if (!_extensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
+            throw new IOException(Loc.T("err.importRejected"));
+
+        // 大小檢查和讀取用同一個開啟的檔案，檢查後檔案被換掉也不會讀進超量的資料
+        byte[] bytes;
+        using (var input = File.OpenRead(source))
+        {
+            if (input.Length > _maxBytes) throw new IOException(Loc.T("err.importRejected"));
+            bytes = new byte[input.Length];
+            input.ReadExactly(bytes);
+        }
+
+        Directory.CreateDirectory(Folder);
+        if (IsLink(Folder)) throw new IOException(Loc.T("err.libraryLink"));
+
+        for (int i = 1; i <= 1000; i++)
         {
             string target = Path.Combine(Folder, i == 1 ? name + ext : $"{name} ({i}){ext}");
-            if (!File.Exists(target))
+            try
             {
-                File.WriteAllBytes(target, bytes);
+                // CreateNew：檔案已存在就失敗，不會覆寫別的檔案
+                using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                output.Write(bytes);
                 return target;
             }
-            if (File.ReadAllBytes(target).AsSpan().SequenceEqual(bytes))
-                return target;
+            catch (IOException) when (File.Exists(target))
+            {
+                if (new FileInfo(target).Length == bytes.Length && File.ReadAllBytes(target).AsSpan().SequenceEqual(bytes))
+                    return target;
+            }
         }
+        throw new IOException(Loc.T("err.importRejected"));
     }
 
     /// <summary>把資料夾裡的檔案丟到資源回收筒（可以還原）；資料夾以外的檔案一律不動。</summary>
@@ -91,9 +124,10 @@ public abstract class FileLibrary
         try
         {
             Directory.CreateDirectory(folder);
-            string probe = Path.Combine(folder, ".write-test");
-            File.WriteAllText(probe, "");
-            File.Delete(probe);
+            if (IsLink(folder)) return null; // 連結實際指向別處，不當成程式自己的資料夾
+            // 用隨機檔名、只在不存在時建立、關閉時自動刪除：不會動到資料夾裡既有的任何檔案
+            string probe = Path.Combine(folder, $".write-test-{Guid.NewGuid():N}");
+            using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
             return folder;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

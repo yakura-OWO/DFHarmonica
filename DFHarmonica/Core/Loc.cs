@@ -120,6 +120,8 @@ public static class Loc
         ["file.imageFilter"] = ("圖片 (*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.webp", "Images (*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.webp"),
         ["err.importTitle"] = ("無法匯入 MIDI", "Cannot import MIDI"),
         ["err.openTitle"] = ("無法開啟 MIDI", "Cannot open MIDI"),
+        ["err.importRejected"] = ("不支援這種檔案，或檔案太大。", "This file type is not supported, or the file is too large."),
+        ["err.libraryLink"] = ("程式的資料夾是連結，為了安全不會寫入。", "The app's folder is a link, so nothing was written for safety."),
         ["err.deleteFailed"] = ("刪除失敗，檔案可能正在被其他程式使用。", "Delete failed. The file may be in use by another program."),
         ["song.deleteConfirm"] = ("要從曲庫刪除「{0}」嗎？\n\n檔案會移到資源回收筒，可以還原；你原本放在其他地方的檔案不受影響。", "Delete \"{0}\" from the library?\n\nThe file moves to the Recycle Bin and can be restored. Your original file elsewhere is not affected."),
         ["song.deleteTitle"] = ("刪除曲目", "Delete song"),

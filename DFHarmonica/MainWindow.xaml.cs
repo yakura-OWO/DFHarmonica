@@ -53,7 +53,7 @@ public partial class MainWindow : Window
         }
         BuildPaletteSwatches();
         SyncThemeControls();
-        MigrateRecentToLibrary();
+        DropForeignRecentFiles();
         RefreshLibrary();
         SystemEvents.UserPreferenceChanged += OnSystemThemeChanged;
 
@@ -350,21 +350,19 @@ public partial class MainWindow : Window
     private void OpenLibraryFolder_Click(object sender, RoutedEventArgs e)
     {
         Directory.CreateDirectory(_library.Folder);
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_library.Folder}\"") { UseShellExecute = true });
+        // 用 Windows 資料夾裡的 explorer.exe 完整路徑，不靠搜尋路徑找執行檔
+        string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        Process.Start(new ProcessStartInfo(explorer, $"\"{_library.Folder}\"") { UseShellExecute = false });
     }
 
-    /// <summary>舊版只記路徑：把最近清單裡還找得到的檔案匯入曲庫，找不到的移除。</summary>
-    private void MigrateRecentToLibrary()
+    /// <summary>
+    /// 最近清單只留曲庫資料夾裡的檔案。設定檔可能被改過或來自別人，
+    /// 裡面的其他路徑（包含網路位置）一律丟掉，不去檢查或讀取。
+    /// </summary>
+    private void DropForeignRecentFiles()
     {
-        if (_settings.RecentFiles.All(_library.Contains)) return;
-        var migrated = new List<string>();
-        foreach (var p in _settings.RecentFiles)
-        {
-            string? path = _library.Contains(p) ? p : File.Exists(p) ? TryImport(p, showError: false) : null;
-            if (path != null && !migrated.Contains(path, StringComparer.OrdinalIgnoreCase)) migrated.Add(path);
-        }
-        _settings.RecentFiles = migrated;
-        _settings.Save();
+        if (_settings.RecentFiles.RemoveAll(p => !_library.Contains(p)) > 0)
+            _settings.Save();
     }
 
     /// <summary>曲庫清單：最近播放的排前面，其餘依名稱。</summary>
@@ -884,12 +882,9 @@ public partial class MainWindow : Window
 
     private void ApplyBackground()
     {
-        // 舊版設定可能指向圖庫外的檔案：匯入圖庫後改用圖庫裡的那份
-        if (_settings.BackgroundImage is { } p && File.Exists(p) && !_backgrounds.Contains(p))
-        {
-            try { _settings.BackgroundImage = _backgrounds.Import(p); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
+        // 背景只用圖庫資料夾裡的檔案；設定檔指向別處（包含網路位置）時當成沒有背景，不去讀它
+        if (_settings.BackgroundImage != null && !_backgrounds.Contains(_settings.BackgroundImage))
+            _settings.BackgroundImage = null;
 
         BitmapImage? bmp = null;
         if (_settings.BackgroundImage is { } path && File.Exists(path))
