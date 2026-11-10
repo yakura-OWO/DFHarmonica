@@ -69,7 +69,7 @@ You can change these on the **Settings** page.
 
 ## Privacy and security
 
-- **Network**: the program has no telemetry, upload, or download features, and paths stored in its settings file are only used when they point inside its own folders. If you choose a file on a network share yourself, Windows accesses that share to read it.
+- **Network**: the program has no telemetry, upload, or download features. From its settings file, recent songs and the background image are used only when their paths are inside the program's own library folders, and the last opened folder must be on a local drive. If you use files on a network share, a network drive, or a link that leads to one, Windows may connect to it.
 - **Input**: it never presses keys for you.
 - **Key reading**: off by default. When enabled, it uses `GetAsyncKeyState` only to check whether `Z X C V B N M ,` and the three mouse buttons are currently held. Key reading is global: it also applies while other programs are in the foreground, so turn it off when you are not playing. Keys are not read while this program's main window is in the foreground. Only the current key states and a press counter are kept in memory while the program runs. No key history is stored and nothing is written to disk. Global hotkeys are registered separately through `RegisterHotKey`.
 - **Local data**: stored in the program folder. The program does not send it anywhere.
@@ -123,7 +123,7 @@ Single-exe build (includes the runtime, so the file is larger):
 powershell -ExecutionPolicy Bypass -File publish.ps1 -SelfContained
 ```
 
-The zip is written to `dist\`. The script rebuilds from source and, before packaging, checks that the output contains no settings file, song library, background images, or `.pdb` files, and no user-profile or project paths from the PC that built it. This is a targeted check, not a guarantee that the output holds no personal information. **Share the zip from `dist\`. Do not package `bin\` or `obj\` directly**, because those folders contain your own settings, library, and local paths.
+The zip is written to `dist\`. The script rebuilds from source and, before packaging, keeps the previous `dist\DFHarmonica` as a `DFHarmonica.old-<time>` backup folder instead of deleting it, and checks that the output contains no settings file, song library, background images, or `.pdb` files, and no user-profile or project paths from the PC that built it. This is a targeted check, not a guarantee that the output holds no personal information. **Share the zip from `dist\`. Do not package `bin\` or `obj\` directly**, because those folders contain your own settings, library, and local paths.
 
 ## Project structure
 

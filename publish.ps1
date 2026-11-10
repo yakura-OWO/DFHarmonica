@@ -5,7 +5,8 @@
 .DESCRIPTION
     - 用 Release 設定從原始碼重新編譯，不會帶到 bin\ 裡你自己的 settings.json、曲庫(Songs)、背景圖(Backgrounds)。
     - 先編譯到這次專用的暫存資料夾，全部檢查通過才取代 dist\DFHarmonica；編譯或檢查失敗時舊的輸出與舊的 zip 都會保留。
-    - 舊的 dist\DFHarmonica 一律整個移到資源回收筒（可還原），不直接刪除；移不進去就中止。
+    - 舊的 dist\DFHarmonica 不會被刪除：整個改名成 dist\DFHarmonica.old-<時間> 保留下來，改名失敗就中止。
+      確認裡面沒有要留的東西後，請自行刪除這些備份資料夾。
     - 不產生 .pdb，並把編譯時內嵌的本機路徑改寫成相對路徑。
     - 附上 README、LICENSE 與第三方授權聲明。
     - 打包前檢查輸出資料夾：若出現 settings.json、Songs、Backgrounds、.pdb，或檔案內含這台電腦的使用者資料夾路徑、
@@ -98,11 +99,13 @@ try {
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $newZip
 
     if (Test-Path -LiteralPath $out) {
-        # 舊的輸出可能被執行過而留有設定、曲子、背景或其他自己放的檔案，一律進資源回收筒；失敗就中止
-        Add-Type -AssemblyName Microsoft.VisualBasic
-        [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($out, 'OnlyErrorDialogs', 'SendToRecycleBin', 'ThrowException')
-        if (Test-Path -LiteralPath $out) { throw "無法把舊的輸出移到資源回收筒：$out" }
-        Write-Host '舊的 dist\DFHarmonica 已整個移到資源回收筒，需要時可以還原。' -ForegroundColor Yellow
+        # 舊的輸出可能被執行過而留有設定、曲子、背景或其他自己放的檔案。
+        # 資源回收筒在某些磁碟或設定下會變成永久刪除，所以不刪，只改名保留；改名失敗就中止。
+        $backup = Join-Path $dist ('DFHarmonica.old-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        if (Test-Path -LiteralPath $backup) { $backup += '-' + [guid]::NewGuid().ToString('N').Substring(0, 6) }
+        Move-Item -LiteralPath $out -Destination $backup
+        if ((Test-Path -LiteralPath $out) -or -not (Test-Path -LiteralPath $backup)) { throw "無法備份舊的輸出：$out" }
+        Write-Host "舊的 dist\DFHarmonica 已改名保留為 $(Split-Path $backup -Leaf)，確認不需要後請自行刪除。" -ForegroundColor Yellow
     }
     Move-Item -LiteralPath $stage -Destination $out
     Move-Item -LiteralPath $newZip -Destination $zip -Force
