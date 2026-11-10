@@ -8,11 +8,15 @@ namespace DFHarmonica.Core;
 /// </summary>
 public readonly record struct ClockSnapshot(double SongTime, long Timestamp, double Rate, double Limit, int Generation)
 {
-    public double Now()
-    {
-        double t = SongTime + (Stopwatch.GetTimestamp() - Timestamp) / (double)Stopwatch.Frequency * Rate;
-        return Math.Min(t, Limit);
-    }
+    /// <summary>距離這份快照發布已經過的實際秒數。</summary>
+    public double Age => (Stopwatch.GetTimestamp() - Timestamp) / (double)Stopwatch.Frequency;
+
+    /// <summary>
+    /// 目前的譜面時間。外推最多 <see cref="PlaybackEngine.MaxFrameSeconds"/>：畫面卡住時譜面每幀也只前進這麼多，
+    /// 配樂用同一個上限才不會自己往前跑、和瀑布錯開。
+    /// </summary>
+    public double Now() =>
+        Math.Min(SongTime + Math.Min(Age, PlaybackEngine.MaxFrameSeconds) * Rate, Limit);
 }
 
 public enum PlayState { Idle, Countdown, Playing, Paused, Finished }
@@ -23,6 +27,9 @@ public enum PressResult { Ignored, Hit, Wrong }
 public sealed class PlaybackEngine
 {
     public const double CountdownSeconds = 3.0;
+
+    /// <summary>每幀最多前進的實際秒數；卡頓時不讓音符一口氣跳過。</summary>
+    public const double MaxFrameSeconds = 0.1;
     private const double LeadIn = 2.0;      // 第一個音之前的空白（譜面秒）
     private const double EarlyWindow = 0.35; // 跟練模式可以提早按的範圍（譜面秒）
     private const double HitWindow = 0.15;   // 一般模式判定範圍（譜面秒）

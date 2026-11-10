@@ -14,31 +14,56 @@ public enum MusicMode { Off, All, Accompaniment, Melody }
 public sealed class MusicPlayer : IDisposable
 {
     private const int DrumChannel = 9;
+    private const int Channels = 16;
+
+    /// <summary>時鐘倒退超過這個秒數（譜面秒）就視為不連續，重新定位。</summary>
+    private const double RewindTolerance = 0.05;
+
+    /// <summary>時鐘超過這麼久（實際秒）沒有更新，就先把聲音停掉，等它恢復再接著播。</summary>
+    private const double StallSilenceSeconds = 0.5;
+
+    /// <summary>
+    /// 播放設定的不可變快照。介面執行緒每次變更都換一個新的物件，
+    /// 配樂執行緒每輪只讀一次，所以不會讀到改到一半的組合。
+    /// </summary>
+    private sealed record Config(
+        List<MidiChannelEvent> Events, (int Track, int Channel)? Melody, int Transpose, MusicMode Mode, bool HasAccompaniment)
+    {
+        /// <summary>沒有伴奏時，「只播伴奏」自動改成「全部聲部」。</summary>
+        public MusicMode EffectiveMode => Mode == MusicMode.Accompaniment && !HasAccompaniment ? MusicMode.All : Mode;
+
+        public bool ShouldPlay(int track, int channel) => EffectiveMode switch
+        {
+            MusicMode.All => true,
+            MusicMode.Accompaniment => Melody != (track, channel),
+            MusicMode.Melody => Melody == (track, channel),
+            _ => false,
+        };
+    }
 
     private readonly Func<ClockSnapshot> _clock;
     private readonly MidiOut? _out;
     private readonly Action<int>? _sink; // 測試用：取代實際的 MIDI 裝置
     private readonly Thread? _thread;
     private readonly object _lock = new();
-    private readonly int[] _channelVolume = new int[16];
     private volatile bool _running = true;
-    private volatile bool _dirty = true;
     private volatile bool _volumeDirty;
+    private volatile float _volume = 0.7f;
+    private volatile Config _config = new(new List<MidiChannelEvent>(), null, 0, MusicMode.Accompaniment, false);
 
-    private List<MidiChannelEvent> _events = new();
-    private (int Track, int Channel)? _melody;
-    private int _transpose;
-    private MusicMode _mode = MusicMode.Accompaniment;
-    private double _volume = 0.7;
+    // 以下狀態只有配樂執行緒會碰
+    private readonly int[] _channelVolume = new int[Channels];
+    private readonly int[] _pedal = new int[Channels];
+    private readonly Dictionary<(int Channel, int Pitch), MidiChannelEvent> _held = new(); // 按著還沒放開的音
 
     public string? DeviceName { get; }
 
     /// <summary>除了旋律聲部之外是否還有其他音符可以當伴奏。</summary>
-    public bool HasAccompaniment { get; private set; }
+    public bool HasAccompaniment => _config.HasAccompaniment;
 
     /// <summary>實際使用的模式：沒有伴奏時，「只播伴奏」自動改成「全部聲部」。</summary>
-    public MusicMode EffectiveMode =>
-        _mode == MusicMode.Accompaniment && !HasAccompaniment ? MusicMode.All : _mode;
+    public MusicMode EffectiveMode => _config.EffectiveMode;
+
     public bool Available => _out != null || _sink != null;
 
     /// <summary>測試用：把 MIDI 訊息送到 <paramref name="sink"/>，不開實際裝置。</summary>
@@ -83,28 +108,28 @@ public sealed class MusicPlayer : IDisposable
     /// <summary>換曲、換聲部或移調時呼叫。</summary>
     public void Load(MidiSong? song, MidiVoice? melody, int transpose)
     {
+        var events = song?.Events ?? new List<MidiChannelEvent>();
+        (int, int)? m = melody == null ? null : (melody.TrackIndex, melody.Channel);
+        bool hasAccompaniment = events.Any(e => e.IsNoteOn && (e.TrackIndex, e.Channel) != m);
         lock (_lock)
-        {
-            _events = song?.Events ?? new List<MidiChannelEvent>();
-            _melody = melody == null ? null : (melody.TrackIndex, melody.Channel);
-            _transpose = transpose;
-            var m = _melody;
-            HasAccompaniment = _events.Any(e => e.IsNoteOn && (e.TrackIndex, e.Channel) != m);
-        }
-        _dirty = true;
+            _config = _config with { Events = events, Melody = m, Transpose = transpose, HasAccompaniment = hasAccompaniment };
     }
 
     public MusicMode Mode
     {
-        get => _mode;
-        set { _mode = value; _dirty = true; }
+        get => _config.Mode;
+        set
+        {
+            lock (_lock)
+                if (_config.Mode != value) _config = _config with { Mode = value };
+        }
     }
 
     /// <summary>0~1</summary>
     public double Volume
     {
         get => _volume;
-        set { _volume = Math.Clamp(value, 0, 1); _volumeDirty = true; }
+        set { _volume = (float)Math.Clamp(value, 0, 1); _volumeDirty = true; }
     }
 
     private void Run()
@@ -112,104 +137,185 @@ public sealed class MusicPlayer : IDisposable
         TimeBeginPeriod(1);
         try
         {
+            Config? cfg = null;
             int index = 0, generation = -1;
+            double position = 0;
             bool sounding = false;
-            List<MidiChannelEvent> events = _events;
 
             while (_running)
             {
                 var snap = _clock();
                 double now = snap.Now();
+                var current = _config;
 
-                if (_dirty || snap.Generation != generation || !ReferenceEquals(events, _events))
+                if (!ReferenceEquals(cfg, current) || snap.Generation != generation || now < position - RewindTolerance)
                 {
-                    // 重新定位：關掉所有音，補送目前位置之前的音色與控制器設定
-                    _dirty = false;
+                    // 換曲、改設定、跳轉或時間不連續：重設聲道，再還原目前位置應有的狀態
+                    cfg = current;
                     generation = snap.Generation;
-                    lock (_lock) events = _events;
-                    AllNotesOff();
-                    index = Chase(events, now);
+                    index = Relocate(cfg, now);
                     sounding = false;
                 }
+                position = now;
+
                 if (_volumeDirty)
                 {
                     // 只重送各聲道音量，不打斷正在響的音
                     _volumeDirty = false;
-                    for (int ch = 0; ch < 16; ch++)
+                    for (int ch = 0; ch < Channels; ch++)
                         Raw(0xB0 | ch, 7, Scaled(_channelVolume[ch]));
                 }
 
-                if (snap.Rate == 0 || EffectiveMode == MusicMode.Off)
+                bool moving = snap.Rate != 0 && snap.Age < StallSilenceSeconds && cfg.EffectiveMode != MusicMode.Off;
+                if (!moving)
                 {
-                    // 暫停、倒數或跟練等待：配樂跟著停
-                    if (sounding) AllNotesOff();
+                    // 暫停、倒數、跟練等待或畫面卡住：配樂跟著停
+                    if (sounding) Silence();
                     sounding = false;
                 }
                 else
                 {
+                    if (!sounding) ResumeHeldNotes(cfg);
                     sounding = true;
                     // 跟練時，和等待中的音同一時刻的配樂要等玩家按下後才一起響
+                    var events = cfg.Events;
                     while (index < events.Count && events[index].Time <= now && events[index].Time < snap.Limit)
-                        Send(events[index++]);
+                        Play(cfg, events[index++]);
                 }
                 Thread.Sleep(1);
             }
         }
         finally
         {
-            AllNotesOff();
+            Silence();
             TimeEndPeriod(1);
         }
     }
 
-    /// <summary>送出位置之前的非音符事件（音色、音量、踏板等），回傳第一個未播放事件的索引。</summary>
-    private int Chase(List<MidiChannelEvent> events, double now)
+    /// <summary>
+    /// 把所有聲道重設成已知的初始狀態，再套用 <paramref name="now"/> 之前的設定，
+    /// 並記下此刻應該還按著的音（先不發聲）。回傳第一個尚未播放事件的索引。
+    /// </summary>
+    private int Relocate(Config cfg, double now)
     {
-        Array.Fill(_channelVolume, 100);
-        for (int ch = 0; ch < 16; ch++)
-            Raw(0xB0 | ch, 7, Scaled(100));
+        ResetChannels();
+        _held.Clear();
+
+        // 連續變化的控制器、滑音只需要最後的值，逐一重送會在跳轉時塞進大量訊息
+        var lastControl = new Dictionary<(int Channel, int Controller), MidiChannelEvent>();
+        var lastBend = new MidiChannelEvent?[Channels];
+        var lastPressure = new MidiChannelEvent?[Channels];
+
+        var events = cfg.Events;
         int i = 0;
         for (; i < events.Count && events[i].Time < now; i++)
         {
-            if (events[i].Kind is not (0x80 or 0x90 or 0xA0))
-                Send(events[i]);
+            var e = events[i];
+            switch (e.Kind)
+            {
+                case 0x90 when e.Data2 > 0: _held[(e.Channel, e.Data1)] = e; break;
+                case 0x80 or 0x90: _held.Remove((e.Channel, e.Data1)); break;
+                case 0xA0: break;
+                case 0xE0: lastBend[e.Channel] = e; break;
+                case 0xD0: lastPressure[e.Channel] = e; break;
+                case 0xB0 when !IsOrderSensitive(e.Data1): lastControl[(e.Channel, e.Data1)] = e; break;
+                default: Control(e); break; // 音色、音色庫與 RPN/NRPN 要照原本的順序
+            }
+        }
+        foreach (var e in lastControl.Values) Control(e);
+        for (int ch = 0; ch < Channels; ch++)
+        {
+            if (lastBend[ch] is { } bend) Control(bend);
+            if (lastPressure[ch] is { } pressure) Control(pressure);
         }
         return i;
     }
 
-    private void Send(MidiChannelEvent e)
+    /// <summary>音色庫選擇與 RPN/NRPN 資料輸入：值的意義取決於前後順序，不能只留最後一個。</summary>
+    private static bool IsOrderSensitive(int controller) => controller is 0 or 32 or 6 or 38 or (>= 96 and <= 101);
+
+    private void ResetChannels()
     {
-        int ch = e.Channel;
+        for (int ch = 0; ch < Channels; ch++)
+        {
+            Raw(0xB0 | ch, 120, 0);            // 所有聲音關閉（含餘音）
+            Raw(0xB0 | ch, 121, 0);            // 重設控制器
+            Raw(0xB0 | ch, 64, 0);             // 延音踏板放開
+            Raw(0xB0 | ch, 1, 0);              // 顫音
+            Raw(0xB0 | ch, 10, 64);            // 左右置中
+            Raw(0xB0 | ch, 11, 127);           // 表情
+            Raw(0xB0 | ch, 7, Scaled(100));    // 音量
+            Raw(0xB0 | ch, 0, 0);              // 音色庫
+            Raw(0xB0 | ch, 32, 0);
+            Raw(0xC0 | ch, 0, 0);              // 音色
+            Raw(0xE0 | ch, 0, 64);             // 滑音歸零
+            Raw(0xB0 | ch, 101, 0);            // 滑音範圍還原成 ±2 半音
+            Raw(0xB0 | ch, 100, 0);
+            Raw(0xB0 | ch, 6, 2);
+            Raw(0xB0 | ch, 38, 0);
+            Raw(0xB0 | ch, 101, 127);
+            Raw(0xB0 | ch, 100, 127);
+            _channelVolume[ch] = 100;
+            _pedal[ch] = 0;
+        }
+    }
+
+    /// <summary>播放一個事件，並記錄哪些音正按著。</summary>
+    private void Play(Config cfg, MidiChannelEvent e)
+    {
         if (e.Kind is 0x80 or 0x90 or 0xA0)
         {
-            if (!ShouldPlay(e.TrackIndex, ch)) return;
-            int pitch = ch == DrumChannel ? e.Data1 : e.Data1 + _transpose;
-            if (pitch is < 0 or > 127) return;
-            Raw(e.Status, pitch, e.Data2);
-            return;
+            if (e.IsNoteOn) _held[(e.Channel, e.Data1)] = e;
+            else if (e.IsNoteOff) _held.Remove((e.Channel, e.Data1));
+            EmitNote(cfg, e);
         }
+        else
+        {
+            Control(e);
+        }
+    }
+
+    private void EmitNote(Config cfg, MidiChannelEvent e)
+    {
+        int ch = e.Channel;
+        if (!cfg.ShouldPlay(e.TrackIndex, ch)) return;
+        int pitch = ch == DrumChannel ? e.Data1 : e.Data1 + cfg.Transpose;
+        if (pitch is < 0 or > 127) return;
+        Raw(e.Status, pitch, e.Data2);
+    }
+
+    /// <summary>送出音符以外的事件（音色、控制器、滑音等）。</summary>
+    private void Control(MidiChannelEvent e)
+    {
+        int ch = e.Channel;
         if (e.Kind == 0xB0 && e.Data1 == 7)
         {
             _channelVolume[ch] = e.Data2;
             Raw(e.Status, 7, Scaled(e.Data2));
             return;
         }
+        if (e.Kind == 0xB0 && e.Data1 == 64) _pedal[ch] = e.Data2;
         Raw(e.Status, e.Data1, e.Data2);
     }
 
-    private bool ShouldPlay(int track, int channel) => EffectiveMode switch
+    /// <summary>
+    /// 暫停後續播，或跳轉到長音中間：把還按著的音重新發出來，否則要等下一個音才有聲音。
+    /// 鼓是一次性的聲音，不重發。
+    /// </summary>
+    private void ResumeHeldNotes(Config cfg)
     {
-        MusicMode.All => true,
-        MusicMode.Accompaniment => _melody != (track, channel),
-        MusicMode.Melody => _melody == (track, channel),
-        _ => false,
-    };
+        for (int ch = 0; ch < Channels; ch++)
+            if (_pedal[ch] > 0) Raw(0xB0 | ch, 64, _pedal[ch]);
+        foreach (var e in _held.Values)
+            if (e.Channel != DrumChannel) EmitNote(cfg, e);
+    }
 
     private int Scaled(int value) => (int)Math.Round(value * _volume);
 
-    private void AllNotesOff()
+    /// <summary>讓所有音停下來；按著的音與踏板狀態仍留著，續播時還原。</summary>
+    private void Silence()
     {
-        for (int ch = 0; ch < 16; ch++)
+        for (int ch = 0; ch < Channels; ch++)
         {
             Raw(0xB0 | ch, 64, 0);   // 放開延音踏板
             Raw(0xB0 | ch, 123, 0);  // 所有音符關閉
@@ -233,8 +339,9 @@ public sealed class MusicPlayer : IDisposable
     public void Dispose()
     {
         _running = false;
-        _thread?.Join(500);
-        _out?.Dispose();
+        // 執行緒還在用裝置時不能釋放；等不到就留給程式結束時由系統回收
+        if (_thread == null || _thread.Join(2000))
+            _out?.Dispose();
     }
 
     [System.Runtime.InteropServices.DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")]

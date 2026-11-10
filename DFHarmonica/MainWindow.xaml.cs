@@ -123,7 +123,7 @@ public partial class MainWindow : Window
     private void OnFrame(object? sender, EventArgs e)
     {
         double now = _frameClock.Elapsed.TotalSeconds;
-        double dt = Math.Min(now - _lastFrame, 0.1); // 卡頓時不要讓音符一口氣跳過
+        double dt = Math.Min(now - _lastFrame, PlaybackEngine.MaxFrameSeconds); // 卡頓時不要讓音符一口氣跳過
         _lastFrame = now;
 
         // 主視窗在前景時不讀鍵：在主介面打字、點按鈕不該被當成演奏
