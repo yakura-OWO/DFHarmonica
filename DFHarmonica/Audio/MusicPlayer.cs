@@ -54,7 +54,11 @@ public sealed class MusicPlayer : IDisposable
     // 以下狀態只有配樂執行緒會碰
     private readonly int[] _channelVolume = new int[Channels];
     private readonly int[] _pedal = new int[Channels];
-    private readonly Dictionary<(int Channel, int Pitch), MidiChannelEvent> _held = new(); // 按著還沒放開的音
+    /// <summary>
+    /// 裝置上應該正在響的音，只記錄通過聲部過濾、真的會送出去的音。
+    /// KeyDown 為 false 代表鍵已放開、靠延音踏板維持。
+    /// </summary>
+    private readonly Dictionary<(int Channel, int Pitch), (MidiChannelEvent On, bool KeyDown)> _notes = new();
 
     public string? DeviceName { get; }
 
@@ -199,7 +203,7 @@ public sealed class MusicPlayer : IDisposable
     private int Relocate(Config cfg, double now)
     {
         ResetChannels();
-        _held.Clear();
+        _notes.Clear();
 
         // 連續變化的控制器、滑音只需要最後的值，逐一重送會在跳轉時塞進大量訊息
         var lastControl = new Dictionary<(int Channel, int Controller), MidiChannelEvent>();
@@ -211,14 +215,25 @@ public sealed class MusicPlayer : IDisposable
         for (; i < events.Count && events[i].Time < now; i++)
         {
             var e = events[i];
+            int ch = e.Channel;
+            TrackState(cfg, e);
             switch (e.Kind)
             {
-                case 0x90 when e.Data2 > 0: _held[(e.Channel, e.Data1)] = e; break;
-                case 0x80 or 0x90: _held.Remove((e.Channel, e.Data1)); break;
-                case 0xA0: break;
-                case 0xE0: lastBend[e.Channel] = e; break;
-                case 0xD0: lastPressure[e.Channel] = e; break;
-                case 0xB0 when !IsOrderSensitive(e.Data1): lastControl[(e.Channel, e.Data1)] = e; break;
+                case 0x80 or 0x90 or 0xA0: break; // 音符由 _notes 記錄，這裡不發聲
+                case 0xE0: lastBend[ch] = e; break;
+                case 0xD0: lastPressure[ch] = e; break;
+                case 0xB0 when e.Data1 == 121:
+                    // 重設控制器：之前記下的滑音、壓力與會被重設的控制器都作廢，
+                    // 否則稍後補送「最後的值」會把重設前的狀態帶回來
+                    lastBend[ch] = null;
+                    lastPressure[ch] = null;
+                    foreach (var key in lastControl.Keys.Where(k => k.Channel == ch && !SurvivesReset(k.Controller)).ToList())
+                        lastControl.Remove(key);
+                    Control(e);
+                    Raw(0xE0 | ch, 0, 64);
+                    break;
+                case 0xB0 when e.Data1 >= 120: break; // 全部關閉類訊息只影響音符，已由 TrackState 處理
+                case 0xB0 when !IsOrderSensitive(e.Data1): lastControl[(ch, e.Data1)] = e; break;
                 default: Control(e); break; // 音色、音色庫與 RPN/NRPN 要照原本的順序
             }
         }
@@ -230,6 +245,10 @@ public sealed class MusicPlayer : IDisposable
         }
         return i;
     }
+
+    /// <summary>「重設控制器」（CC121）不會動到的控制器：音量、左右、音色類與效果量。</summary>
+    private static bool SurvivesReset(int controller) =>
+        controller is 7 or 10 or (>= 70 and <= 79) or (>= 91 and <= 95);
 
     /// <summary>音色庫選擇與 RPN/NRPN 資料輸入：值的意義取決於前後順序，不能只留最後一個。</summary>
     private static bool IsOrderSensitive(int controller) => controller is 0 or 32 or 6 or 38 or (>= 96 and <= 101);
@@ -260,54 +279,106 @@ public sealed class MusicPlayer : IDisposable
         }
     }
 
-    /// <summary>播放一個事件，並記錄哪些音正按著。</summary>
+    /// <summary>播放一個事件，並更新「應該正在響的音」。</summary>
     private void Play(Config cfg, MidiChannelEvent e)
     {
-        if (e.Kind is 0x80 or 0x90 or 0xA0)
+        TrackState(cfg, e);
+        if (e.Kind is 0x80 or 0x90 or 0xA0) EmitNote(cfg, e);
+        else Control(e);
+    }
+
+    /// <summary>
+    /// 依事件更新 <see cref="_notes"/> 與踏板狀態。即時播放與重新定位共用同一套規則，
+    /// 兩邊對「現在有哪些音在響」的認知才會一致。
+    /// </summary>
+    private void TrackState(Config cfg, MidiChannelEvent e)
+    {
+        int ch = e.Channel;
+        switch (e.Kind)
         {
-            if (e.IsNoteOn) _held[(e.Channel, e.Data1)] = e;
-            else if (e.IsNoteOff) _held.Remove((e.Channel, e.Data1));
-            EmitNote(cfg, e);
-        }
-        else
-        {
-            Control(e);
+            case 0x90 when e.Data2 > 0:
+                if (Audible(cfg, e)) _notes[(ch, e.Data1)] = (e, true);
+                break;
+            case 0x80 or 0x90:
+                // 被過濾掉的聲部沒有送到裝置，不能讓它的放鍵影響正在播放的聲部
+                if (Audible(cfg, e)) ReleaseKey((ch, e.Data1));
+                break;
+            case 0xB0:
+                switch (e.Data1)
+                {
+                    case 64: // 延音踏板
+                        _pedal[ch] = e.Data2;
+                        if (e.Data2 < 64) DropSustained(ch);
+                        break;
+                    case 120: // 所有聲音關閉
+                        foreach (var key in _notes.Keys.Where(k => k.Channel == ch).ToList()) _notes.Remove(key);
+                        break;
+                    case 121: // 重設控制器：踏板放開
+                        _pedal[ch] = 0;
+                        DropSustained(ch);
+                        break;
+                    case >= 123: // 所有音符關閉（124–127 的模式切換也有同樣效果）
+                        foreach (var key in _notes.Keys.Where(k => k.Channel == ch).ToList()) ReleaseKey(key);
+                        break;
+                }
+                break;
         }
     }
 
+    /// <summary>放開一個鍵：踏板踩著時音會繼續響，否則結束。</summary>
+    private void ReleaseKey((int Channel, int Pitch) key)
+    {
+        if (!_notes.TryGetValue(key, out var note)) return;
+        if (_pedal[key.Channel] >= 64) _notes[key] = (note.On, false);
+        else _notes.Remove(key);
+    }
+
+    /// <summary>踏板放開：只靠踏板維持的音結束。</summary>
+    private void DropSustained(int ch)
+    {
+        foreach (var key in _notes.Where(n => n.Key.Channel == ch && !n.Value.KeyDown).Select(n => n.Key).ToList())
+            _notes.Remove(key);
+    }
+
+    /// <summary>這個音符事件會不會真的送到裝置（通過聲部過濾，移調後仍在範圍內）。</summary>
+    private static bool Audible(Config cfg, MidiChannelEvent e) =>
+        cfg.ShouldPlay(e.TrackIndex, e.Channel) && SentPitch(cfg, e) is >= 0 and <= 127;
+
+    private static int SentPitch(Config cfg, MidiChannelEvent e) =>
+        e.Channel == DrumChannel ? e.Data1 : e.Data1 + cfg.Transpose;
+
     private void EmitNote(Config cfg, MidiChannelEvent e)
     {
-        int ch = e.Channel;
-        if (!cfg.ShouldPlay(e.TrackIndex, ch)) return;
-        int pitch = ch == DrumChannel ? e.Data1 : e.Data1 + cfg.Transpose;
-        if (pitch is < 0 or > 127) return;
-        Raw(e.Status, pitch, e.Data2);
+        if (Audible(cfg, e)) Raw(e.Status, SentPitch(cfg, e), e.Data2);
     }
 
     /// <summary>送出音符以外的事件（音色、控制器、滑音等）。</summary>
     private void Control(MidiChannelEvent e)
     {
-        int ch = e.Channel;
         if (e.Kind == 0xB0 && e.Data1 == 7)
         {
-            _channelVolume[ch] = e.Data2;
+            _channelVolume[e.Channel] = e.Data2;
             Raw(e.Status, 7, Scaled(e.Data2));
             return;
         }
-        if (e.Kind == 0xB0 && e.Data1 == 64) _pedal[ch] = e.Data2;
         Raw(e.Status, e.Data1, e.Data2);
     }
 
     /// <summary>
-    /// 暫停後續播，或跳轉到長音中間：把還按著的音重新發出來，否則要等下一個音才有聲音。
+    /// 暫停後續播，或跳轉到長音中間：把應該還在響的音重新發出來，否則要等下一個音才有聲音。
+    /// 已放鍵、靠踏板維持的音，發聲後立刻補上放鍵，踏板放開時才會正常結束。
     /// 鼓是一次性的聲音，不重發。
     /// </summary>
     private void ResumeHeldNotes(Config cfg)
     {
         for (int ch = 0; ch < Channels; ch++)
             if (_pedal[ch] > 0) Raw(0xB0 | ch, 64, _pedal[ch]);
-        foreach (var e in _held.Values)
-            if (e.Channel != DrumChannel) EmitNote(cfg, e);
+        foreach (var (key, note) in _notes)
+        {
+            if (key.Channel == DrumChannel) continue;
+            EmitNote(cfg, note.On);
+            if (!note.KeyDown) Raw(0x80 | key.Channel, SentPitch(cfg, note.On), 0);
+        }
     }
 
     private int Scaled(int value) => (int)Math.Round(value * _volume);

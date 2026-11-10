@@ -854,15 +854,17 @@ public partial class MainWindow : Window
     /// 讀取圖片。解碼前先只讀檔頭檢查檔案大小與像素數，超過上限就丟出
     /// <see cref="NotSupportedException"/>，避免小檔案、超大尺寸的圖片吃光記憶體。
     /// </summary>
-    /// <param name="decodeWidth">解碼寬度，縮圖用小尺寸省記憶體。</param>
-    private static BitmapImage LoadBitmap(string path, int decodeWidth = 2560)
+    /// <param name="maxSide">解碼後長、寬的上限（像素）。只縮小不放大，縮圖用小尺寸省記憶體。</param>
+    private static BitmapImage LoadBitmap(string path, int maxSide = 2560)
     {
         bool tooLarge = new FileInfo(path).Length > MaxImageBytes;
+        int width = 0, height = 0;
         if (!tooLarge)
         {
             using var stream = File.OpenRead(path);
             var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
-            tooLarge = (long)frame.PixelWidth * frame.PixelHeight > MaxImagePixels;
+            (width, height) = (frame.PixelWidth, frame.PixelHeight);
+            tooLarge = width <= 0 || height <= 0 || (long)width * height > MaxImagePixels;
         }
         if (tooLarge)
             throw new NotSupportedException(Loc.T("bg.tooLarge", MaxImageBytes / (1024 * 1024), MaxImagePixels / 1_000_000));
@@ -871,7 +873,10 @@ public partial class MainWindow : Window
         bmp.BeginInit();
         bmp.UriSource = new Uri(path);
         bmp.CacheOption = BitmapCacheOption.OnLoad; // 讀完就放開檔案，之後才能刪除
-        bmp.DecodePixelWidth = decodeWidth;
+        // 只指定寬度時高度會等比例跟著變：細長的圖若固定用 maxSide 當寬度會被放大成巨大的影像，
+        // 所以用長邊算縮放比例，而且不超過原始大小
+        double scale = Math.Min(1.0, (double)maxSide / Math.Max(width, height));
+        bmp.DecodePixelWidth = Math.Max(1, (int)Math.Round(width * scale));
         bmp.EndInit();
         bmp.Freeze();
         return bmp;
