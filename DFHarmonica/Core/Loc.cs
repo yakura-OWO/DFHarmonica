@@ -7,8 +7,9 @@ public static class Loc
 {
     private static readonly Dictionary<string, (string Zh, string En)> Table = new()
     {
-        ["window.title"] = ("三角洲口琴提示", "Delta Force Harmonica Guide"),
-        ["brand.name"] = ("口琴提示", "DF Harmonica"),
+        ["window.title"] = ("DFHarmonica", "DFHarmonica"),
+        ["brand.name"] = ("DFHarmonica", "DFHarmonica"),
+        ["app.alreadyRunning"] = ("DFHarmonica 已經在執行了。", "DFHarmonica is already running."),
         ["theme.toDark"] = ("深色模式", "Dark mode"),
         ["theme.toLight"] = ("淺色模式", "Light mode"),
         ["nav.play"] = ("播放", "Play"),
@@ -146,7 +147,8 @@ public static class Loc
         ["bg.deleteTip"] = ("刪除這張背景圖", "Delete this background"),
         ["hotkey.gameKey"] = ("「{0}」是口琴或遊戲會用到的按鍵，請換一個（例如 F 鍵或加上 Ctrl）。", "\"{0}\" is used by the harmonica or the game. Choose another key, such as a function key or a Ctrl combination."),
         ["hotkey.unknown"] = ("無法辨識熱鍵「{0}」", "Unrecognized hotkey \"{0}\""),
-        ["hotkey.taken"] = ("熱鍵「{0}」已被其他程式佔用", "The hotkey \"{0}\" is already used by another program"),
+        ["hotkey.taken"] = ("熱鍵「{0}」無法註冊，可能已被其他程式或另一個功能佔用", "The hotkey \"{0}\" could not be registered. Another program or action may already use it"),
+        ["hotkey.duplicate"] = ("「{0}」已經用在另一個功能上，請換一個。", "\"{0}\" is already assigned to another action. Choose a different key."),
         ["midi.tooLarge"] = ("檔案太大，不像是 MIDI 檔。", "This file is too large to be a MIDI file."),
         ["midi.corrupt"] = ("MIDI 檔案損壞或格式不正確。", "The MIDI file is corrupted or has an invalid format."),
         ["midi.notMidi"] = ("這不是標準 MIDI 檔。", "This is not a standard MIDI file."),
@@ -160,7 +162,7 @@ public static class Loc
         ["voice.plain"] = ("軌 {0} / Ch {1}", "Track {0} / Ch {1}"),
         ["voice.item"] = ("{0}（{1} 音）", "{0} ({1} notes)"),
         ["voice.itemDrum"] = ("{0}（{1} 音，鼓）", "{0} ({1} notes, drums)"),
-        ["overlay.title"] = ("三角洲口琴提示 - 懸浮窗", "Delta Force Harmonica Guide - Overlay"),
+        ["overlay.title"] = ("DFHarmonica - 懸浮窗", "DFHarmonica - Overlay"),
         ["view.layoutMode"] = ("版面調整模式\n拖曳移動・右下角縮放\n按 {0} 結束", "Layout mode\nDrag to move, resize from the lower-right corner\nPress {0} to finish"),
         ["view.openMidi"] = ("請先開啟 MIDI", "Open a MIDI file first"),
         ["view.start"] = ("按 {0} 開始", "Press {0} to start"),

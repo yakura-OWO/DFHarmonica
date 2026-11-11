@@ -135,8 +135,8 @@ public partial class MainWindow : Window
         else if (_wasListening) _input.Clear();
         _wasListening = listen;
         _engine.Update(dt);
-        _overlay.View.InvalidateVisual();
-        if (PlayPage.IsVisible) PreviewView.InvalidateVisual();
+        _overlay.View.Tick();
+        if (PlayPage.IsVisible) PreviewView.Tick();
 
         if (now - _lastTopmost > 1.0)
         {
@@ -228,12 +228,15 @@ public partial class MainWindow : Window
     {
         _overlay.SaveBounds();
         _settings.Save();
+        var app = (App)Application.Current;
+        app.ReleaseInstance(); // 先讓出「正在執行」的登記，新的程序才啟動得了
         try
         {
             Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true, Verb = "runas" });
         }
         catch (Win32Exception)
         {
+            app.ClaimInstance();
             return; // 使用者在 UAC 視窗按了取消
         }
         Application.Current.Shutdown();
@@ -276,13 +279,14 @@ public partial class MainWindow : Window
         ImportAndLoad(midis[0]);
     }
 
-    /// <summary>先確認是可讀的 MIDI，再複製進曲庫；回傳曲庫裡的路徑。</summary>
-    private string? TryImport(string source, bool showError)
+    /// <summary>先確認是可讀的 MIDI，再複製進曲庫；回傳解析好的曲子，路徑已改成曲庫裡的那份。</summary>
+    private MidiSong? TryImport(string source, bool showError)
     {
         try
         {
-            MidiReader.Load(source);
-            return _library.Import(source);
+            var song = MidiReader.Load(source);
+            song.FilePath = _library.Import(source);
+            return song;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException
                                        or UnauthorizedAccessException)
@@ -296,14 +300,15 @@ public partial class MainWindow : Window
 
     private void ImportAndLoad(string source)
     {
-        if (TryImport(source, showError: true) is { } path) LoadSong(path);
+        if (TryImport(source, showError: true) is { } song) LoadSong(song.FilePath, song);
     }
 
-    private void LoadSong(string path)
+    /// <param name="parsed">剛匯入時已經解析好的曲子，有的話就不再讀一次檔案。</param>
+    private void LoadSong(string path, MidiSong? parsed = null)
     {
         try
         {
-            _song = MidiReader.Load(path);
+            _song = parsed ?? MidiReader.Load(path);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException
                                        or UnauthorizedAccessException)
@@ -583,6 +588,7 @@ public partial class MainWindow : Window
         if (!_ready) return;
         bool on = ((CheckBox)sender).IsChecked == true;
         _settings.HitSoundEnabled = on;
+        _hits.KeepReady = on && _settings.InputEnabled;
         _ready = false; // 同步另一個開關時不要重複觸發
         HitSoundCheck.IsChecked = on;
         HitSoundCheckMain.IsChecked = on;
@@ -633,6 +639,7 @@ public partial class MainWindow : Window
         HitVolumeText.Text = $"{_settings.HitSoundVolume:P0}";
         _music.Volume = _settings.MusicVolume;
         _hits.Volume = _settings.HitSoundVolume;
+        _hits.KeepReady = _settings.HitSoundEnabled && _settings.InputEnabled;
         HintOpacityText.Text = $"{_settings.HintOpacity:P0}";
 
         foreach (var view in Views)
@@ -644,6 +651,7 @@ public partial class MainWindow : Window
             view.HintOpacity = _settings.HintOpacity;
             view.PlayHotkeyText = _settings.HotkeyPlayPause;
             view.LayoutHotkeyText = _settings.HotkeyLayout;
+            view.InvalidateVisual();
         }
         _overlay.Opacity = _settings.OverlayOpacity;
     }
@@ -1045,6 +1053,11 @@ public partial class MainWindow : Window
         if (Keyboard.Modifiers == ModifierKeys.None && IsGameKey(key))
         {
             HotkeyErrorText.Text = Loc.T("hotkey.gameKey", gesture);
+            return;
+        }
+        if (HotkeyBoxes.Any(other => other != box && string.Equals(other.Text, gesture, StringComparison.OrdinalIgnoreCase)))
+        {
+            HotkeyErrorText.Text = Loc.T("hotkey.duplicate", gesture);
             return;
         }
 

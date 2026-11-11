@@ -39,7 +39,7 @@ public readonly record struct MidiChannelEvent(double Time, int TrackIndex, byte
 
 public sealed class MidiSong
 {
-    public required string FilePath { get; init; }
+    public required string FilePath { get; set; }
     public required List<MidiVoice> Voices { get; init; }
 
     /// <summary>所有聲道事件，依時間排序（同時間的音符關閉排在開啟之前）。</summary>
