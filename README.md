@@ -76,7 +76,7 @@ You can change these on the **Settings** page.
   - `settings.json`: language, interface, and hotkey settings, recent playback order, the current background path, and the last folder you opened
   - `Songs\`: copies of imported MIDI files
   - `Backgrounds\`: copies of imported background images
-- If the program folder is not writable, `Songs` and `Backgrounds` move to `%LocalAppData%\DFHarmonica\`.
+- If the program folder is not writable, `settings.json`, `Songs`, and `Backgrounds` move to `%LocalAppData%\DFHarmonica\`.
 - Deleting a song or background in the app asks Windows to move the app's copy to the Recycle Bin. Your original file is not affected. On drives without a Recycle Bin, Windows may delete the copy permanently.
 - **Removal**: delete the program folder, and also `%LocalAppData%\DFHarmonica\` if it exists. This is ordinary deletion, not secure erasure.
 
@@ -87,7 +87,12 @@ You can change these on the **Settings** page.
 - Key reading can be affected by game privileges or anti-cheat software, so it is not guaranteed to work in every environment.
 - Backing music uses the MIDI synthesizer built into Windows, so its sound and latency depend on the system.
 - MIDI format 2 files, files with SMPTE timing, and files larger than 16 MB are not supported.
+- Only one copy of the program runs at a time. Starting it again shows a notice and exits.
 - Chords keep only their highest note. If the melody is not in the voice with the most notes, switch voices manually.
+
+## AI-generated code
+
+All of the program code in this project was written by AI, working from the author's instructions. Read the code and judge it for yourself before relying on it.
 
 ## Disclaimer
 
