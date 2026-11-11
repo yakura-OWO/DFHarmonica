@@ -34,7 +34,7 @@
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Bottom">
-                    <Button x:Name="QuickThemeButton" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
+                    <Button Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
                             Padding="14,10" Click="QuickTheme_Click">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock x:Name="QuickThemeIcon" Style="{StaticResource Icon}" Text="&#xE708;"

@@ -134,7 +134,6 @@ public static class ThemeManager
         Set("DangerBrush", c.IsDark ? Rgb(0xF2, 0x8B, 0x82) : Rgb(0xB4, 0x3C, 0x30));
         Set("SuccessBrush", c.IsDark ? Rgb(0x8C, 0xC9, 0x8F) : Rgb(0x2E, 0x7D, 0x32));
         for (int i = 0; i < 4; i++) Set($"Reg{i}Brush", c.Registers[i]);
-        Set("OutOfRangeBrush", c.OutOfRange);
     }
 
     private static bool SystemPrefersDark()

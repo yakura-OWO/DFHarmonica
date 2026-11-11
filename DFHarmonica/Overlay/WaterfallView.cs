@@ -80,7 +80,7 @@ public sealed class WaterfallView : FrameworkElement
                 ? ThemeManager.WithAlpha(theme.IsDark ? Colors.Black : Colors.White, ThemeManager.PanelOpacity * 0.5)
                 : theme.Control), null, new Rect(0, 0, w, h), 10, 10);
         else
-            dc.DrawRectangle(b.Fade(theme.Background, LayoutMode ? Math.Max(BackgroundOpacity, 0.6) : BackgroundOpacity),
+            dc.DrawRectangle(b.Fade(LayoutMode ? Math.Max(BackgroundOpacity, 0.6) : BackgroundOpacity),
                 null, new Rect(0, 0, w, h));
 
         for (int i = 0; i < GameKeyMap.LaneCount; i++)
@@ -323,7 +323,7 @@ public sealed class WaterfallView : FrameworkElement
         }
 
         /// <summary>懸浮窗背景：頂端只有一半濃度，往下漸濃。</summary>
-        public Brush Fade(Color c, double opacity)
+        public Brush Fade(double opacity)
         {
             opacity = Math.Round(Math.Clamp(opacity, 0, 1), 2);
             if (!_fade.TryGetValue(opacity, out var br))

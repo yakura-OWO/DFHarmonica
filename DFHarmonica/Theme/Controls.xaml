@@ -21,7 +21,6 @@
     <SolidColorBrush x:Key="Reg1Brush" Color="#D97757" />
     <SolidColorBrush x:Key="Reg2Brush" Color="#6A9BCC" />
     <SolidColorBrush x:Key="Reg3Brush" Color="#9B87C4" />
-    <SolidColorBrush x:Key="OutOfRangeBrush" Color="#A8A69E" />
 
     <FontFamily x:Key="UiFont">Segoe UI Variable Text, Microsoft JhengHei UI</FontFamily>
     <FontFamily x:Key="DisplayFont">Georgia, Microsoft JhengHei UI</FontFamily>
@@ -513,22 +512,6 @@
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <!-- ───── 進度條 ───── -->
-    <Style TargetType="ProgressBar">
-        <Setter Property="Height" Value="4" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ProgressBar">
-                    <Grid>
-                        <Border x:Name="PART_Track" CornerRadius="2" Background="{DynamicResource ControlBrush}" />
-                        <Border x:Name="PART_Indicator" CornerRadius="2" Background="{DynamicResource AccentBrush}"
-                                HorizontalAlignment="Left" />
-                    </Grid>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
