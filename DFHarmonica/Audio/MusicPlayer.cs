@@ -188,7 +188,7 @@ public sealed class MusicPlayer : IDisposable
                     while (index < events.Count && events[index].Time <= now && events[index].Time < snap.Limit)
                         Play(cfg, events[index++]);
                 }
-                Thread.Sleep(1);
+                Thread.Sleep(moving ? 1 : 10); // 沒在播的時候不需要每毫秒醒來一次
             }
         }
         finally
