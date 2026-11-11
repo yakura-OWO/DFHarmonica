@@ -74,19 +74,21 @@ public sealed class PlaybackEngine
 
     public double StartTime => (Notes.Count > 0 ? Notes[0].Time : 0) - LeadIn;
     public double EndTime { get; private set; }
-    public int HitCount => Notes.Count(n => n.Hit);
-    public int PlayableCount => Notes.Count(n => n.InRange);
+    public int HitCount { get; private set; }
+    public int PlayableCount { get; private set; }
 
     public void Load(IReadOnlyList<ChartNote> notes)
     {
         Notes = notes;
         EndTime = notes.Count > 0 ? notes.Max(n => n.End) : 0;
+        PlayableCount = notes.Count(n => n.InRange);
         Reset();
     }
 
     public void Reset()
     {
         foreach (var n in Notes) n.Hit = false;
+        HitCount = 0;
         _cursor = 0;
         WaitingNote = null;
         SongTime = StartTime;
@@ -115,6 +117,7 @@ public sealed class PlaybackEngine
         _cursor = 0;
         while (_cursor < Notes.Count && Notes[_cursor].Time < time) _cursor++;
         for (int i = _cursor; i < Notes.Count; i++) Notes[i].Hit = false;
+        HitCount = Notes.Take(_cursor).Count(n => n.Hit);
         SongTime = time;
         WaitingNote = null;
         if (State is PlayState.Idle or PlayState.Finished) State = PlayState.Paused;
@@ -200,13 +203,16 @@ public sealed class PlaybackEngine
             if (target == null || target.Time - SongTime > EarlyWindow) return PressResult.Ignored;
             if (target.Pitch != pitch) return PressResult.Wrong;
             target.Hit = true;
+            HitCount++;
             WaitingNote = null;
             return PressResult.Hit;
         }
 
+        // 游標之前的音不是太早、已按到，就是不在音域內，不必再看
         ChartNote? best = null;
-        foreach (var n in Notes)
+        for (int i = _cursor; i < Notes.Count; i++)
         {
+            var n = Notes[i];
             if (n.Time - SongTime > HitWindow) break;
             if (n.Hit || !n.InRange || SongTime - n.Time > HitWindow) continue;
             if (n.Pitch == pitch
@@ -215,6 +221,7 @@ public sealed class PlaybackEngine
         }
         if (best == null) return PressResult.Wrong;
         best.Hit = true;
+        HitCount++;
         return PressResult.Hit;
     }
 

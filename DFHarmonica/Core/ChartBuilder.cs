@@ -94,7 +94,11 @@ public static class ChartBuilder
         foreach (var n in sorted)
         {
             if (mono.Count > 0 && n.Start - mono[^1].Start < ChordEpsilon)
-                continue; // 同一和弦中較低的音
+            {
+                // 同一和弦：起音時間用最早的那個，音高與長度換成較高的音
+                if (n.Pitch > mono[^1].Pitch) mono[^1] = (mono[^1].Start, n.End, n.Pitch);
+                continue;
+            }
             mono.Add((n.Start, n.End, n.Pitch));
         }
         for (int i = 0; i < mono.Count - 1; i++)

@@ -60,17 +60,13 @@ public sealed class AppSettings
         if (RecentFiles.Count > 12) RecentFiles.RemoveRange(12, RecentFiles.Count - 12);
     }
 
-    private static string FilePath => Path.Combine(AppContext.BaseDirectory, "settings.json");
+    /// <summary>和曲庫、圖庫用同一套規則：程式資料夾可寫入就放那裡，否則放使用者的 AppData。</summary>
+    private static readonly string FilePath = Path.Combine(FileLibrary.DataFolder(""), "settings.json");
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
-    /// <summary>3 = 對齊遊戲口琴面板的版面。舊設定檔沒有這個欄位或版本較舊。</summary>
-    public int LayoutVersion { get; set; } = CurrentLayoutVersion;
-
-    /// <summary>首次執行或從舊版面升級時，啟動後自動對齊遊戲面板。</summary>
+    /// <summary>沒有可用的設定檔（首次執行）時，啟動後自動對齊遊戲面板。</summary>
     [JsonIgnore]
     public bool AlignOnStart { get; private set; }
-
-    private const int CurrentLayoutVersion = 3;
 
     public static AppSettings Load()
     {
@@ -78,16 +74,8 @@ public sealed class AppSettings
         {
             if (File.Exists(FilePath) && new FileInfo(FilePath).Length <= MaxFileBytes)
             {
-                var json = File.ReadAllText(FilePath);
-                var s = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
+                var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
                 s.Normalize();
-                if (!json.Contains($"\"{nameof(LayoutVersion)}\"")) s.LayoutVersion = 0;
-                if (s.LayoutVersion < CurrentLayoutVersion)
-                {
-                    s.LookAheadSeconds = new AppSettings().LookAheadSeconds;
-                    s.LayoutVersion = CurrentLayoutVersion;
-                    s.AlignOnStart = true;
-                }
                 return s;
             }
         }
@@ -171,7 +159,7 @@ public sealed class AppSettings
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 程式資料夾不可寫入時略過
+            // 兩個位置都不可寫入時略過，設定只在這次執行期間有效
         }
     }
 }

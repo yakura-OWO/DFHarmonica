@@ -24,12 +24,18 @@ public abstract class FileLibrary
     {
         _extensions = extensions;
         _maxBytes = maxBytes;
-        // 優先放在程式旁邊（可攜）；資料夾不可寫入時改放使用者的 AppData
-        Folder = TryPrepare(Path.Combine(AppContext.BaseDirectory, folderName))
-                 ?? TryPrepare(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                     "DFHarmonica", folderName))
-                 ?? Path.Combine(AppContext.BaseDirectory, folderName);
+        Folder = DataFolder(folderName);
     }
+
+    /// <summary>
+    /// 程式資料要放的資料夾：優先放在程式旁邊（可攜）；那裡不可寫入時改放使用者的 AppData。
+    /// <paramref name="name"/> 是子資料夾名稱，空字串代表資料夾本身（設定檔用）。
+    /// </summary>
+    internal static string DataFolder(string name) =>
+        TryPrepare(Path.Combine(AppContext.BaseDirectory, name))
+        ?? TryPrepare(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DFHarmonica", name))
+        ?? Path.Combine(AppContext.BaseDirectory, name);
 
     public IReadOnlyList<string> List() =>
         Directory.Exists(Folder)
