@@ -17,13 +17,21 @@ public sealed class WaterfallView : FrameworkElement
     private const double FlashSeconds = 0.25;
 
     private static readonly Color WrongColor = Color.FromRgb(0xE5, 0x48, 0x4D);
-    private static readonly Typeface UiFace = new(new FontFamily("Microsoft JhengHei UI, Segoe UI"),
+    private static readonly Typeface UiFace = new(new FontFamily("Segoe UI Variable Text, Microsoft JhengHei UI"), // 和主介面的 UiFont 一致
         FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly double[] _flashFrom = new double[GameKeyMap.LaneCount];
     private readonly bool[] _flashWrong = new bool[GameKeyMap.LaneCount];
     private Brushes? _brushes;
+
+    // 上次重畫時的畫面狀態，用來判斷這一幀需不需要重畫
+    private (IReadOnlyList<ChartNote>?, PlayState, double, int, ChartNote?, int) _drawn;
+    private bool _wasFlashing;
+
+    // 判定區的鍵名文字：只有大小、筆刷或 DPI 改變時才重建
+    private readonly FormattedText?[] _labels = new FormattedText?[GameKeyMap.LaneCount * 2];
+    private (Brushes?, double, double) _labelKey;
 
     public PlaybackEngine? Engine { get; set; }
     public InputPoller? Input { get; set; }
@@ -46,7 +54,11 @@ public sealed class WaterfallView : FrameworkElement
 
     public WaterfallView()
     {
-        ThemeManager.Changed += () => _brushes = null;
+        ThemeManager.Changed += () =>
+        {
+            _brushes = null;
+            InvalidateVisual();
+        };
         Array.Fill(_flashFrom, double.NegativeInfinity);
     }
 
@@ -56,6 +68,30 @@ public sealed class WaterfallView : FrameworkElement
         // 錯誤閃光延後一點，若滑鼠鍵稍晚按下而改判正確，就不會先閃紅
         _flashFrom[lane] = wrong ? now + 0.08 : now;
         _flashWrong[lane] = wrong;
+    }
+
+    /// <summary>
+    /// 每幀呼叫一次：譜面時間、狀態、按鍵或閃光有變化才重畫，暫停或待機時不做事。
+    /// 外觀設定（透明度、文字、版面模式）改變時由設定的一方直接呼叫 InvalidateVisual。
+    /// </summary>
+    public void Tick()
+    {
+        double now = _clock.Elapsed.TotalSeconds;
+        bool flashing = false;
+        foreach (double from in _flashFrom) flashing |= now < from + FlashSeconds;
+
+        int keys = 0;
+        if (InputEnabled && Input is { } input)
+            for (int i = 0; i < GameKeyMap.LaneCount; i++)
+                if (input.LaneDown[i]) keys |= 1 << i;
+
+        var e = Engine;
+        var state = (e?.Notes, e?.State ?? PlayState.Idle, e?.SongTime ?? 0,
+            (int)Math.Ceiling(e?.CountdownLeft ?? 0), e?.WaitingNote, keys);
+        // 閃光結束後再畫一幀，把最後的殘影清掉
+        if (flashing || _wasFlashing || !state.Equals(_drawn)) InvalidateVisual();
+        _wasFlashing = flashing;
+        _drawn = state;
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -120,9 +156,22 @@ public sealed class WaterfallView : FrameworkElement
         double headH = Math.Max(iconH + 14, colW * 0.42);
         var waiting = engine.WaitingNote;
 
-        dc.PushClip(new RectangleGeometry(new Rect(0, 0, x0 * 2 + colW * 8, lineY)));
-        foreach (var n in engine.Notes)
+        // 從畫面上還看得到的第一個音開始畫：音符依時間排序，早於 from 的音除了前一個
+        // （可能是還沒結束的長音）之外，都已經完全落到判定線以下
+        var notes = engine.Notes;
+        double from = t - Math.Max(headH / pxPerSec, 0.05);
+        int lo = 0, hi = notes.Count;
+        while (lo < hi)
         {
+            int mid = (lo + hi) / 2;
+            if (notes[mid].Time < from) lo = mid + 1;
+            else hi = mid;
+        }
+
+        dc.PushClip(new RectangleGeometry(new Rect(0, 0, x0 * 2 + colW * 8, lineY)));
+        for (int i = Math.Max(lo - 1, 0); i < notes.Count; i++)
+        {
+            var n = notes[i];
             double yBottom = lineY - (n.Time - t) * pxPerSec;
             if (yBottom < 0) break; // 之後的音都還在畫面上方
 
@@ -190,8 +239,7 @@ public sealed class WaterfallView : FrameworkElement
             else
             {
                 // 淡淡的鍵名，方便對照下方的遊戲面板
-                var text = MakeText(GameKeyMap.LaneLabels[lane], Math.Clamp(r.Height * 0.42, 10, 20),
-                    pressed ? b.PressedText : b.ReceptorText, dpi);
+                var text = Label(lane, pressed, Math.Clamp(r.Height * 0.42, 10, 20), b, dpi);
                 dc.DrawText(text, new Point(r.Left + (r.Width - text.Width) / 2, r.Top + (r.Height - text.Height) / 2));
             }
         }
@@ -266,6 +314,17 @@ public sealed class WaterfallView : FrameworkElement
         }
         dc.DrawText(shadow, new Point(area.Left + 1, area.Top + 1.5));
         dc.DrawText(text, new Point(area.Left, area.Top));
+    }
+
+    private FormattedText Label(int lane, bool pressed, double size, Brushes b, double dpi)
+    {
+        if (_labelKey != (b, size, dpi))
+        {
+            Array.Clear(_labels);
+            _labelKey = (b, size, dpi);
+        }
+        return _labels[lane * 2 + (pressed ? 1 : 0)] ??=
+            MakeText(GameKeyMap.LaneLabels[lane], size, pressed ? b.PressedText : b.ReceptorText, dpi);
     }
 
     private static FormattedText MakeText(string s, double size, Brush brush, double dpi) =>

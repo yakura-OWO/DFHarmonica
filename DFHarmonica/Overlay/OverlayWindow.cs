@@ -36,6 +36,12 @@ public sealed class OverlayWindow : Window
         Opacity = settings.OverlayOpacity;
         Content = View;
 
+        // 上次的位置已經不在任何螢幕上（例如螢幕拔掉了）時，改回遊戲面板上方，否則會找不到懸浮窗
+        var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        var visible = Rect.Intersect(screen, new Rect(Left, Top, Width, Height));
+        if (visible.IsEmpty || visible.Width < 100 || visible.Height < 60) AlignToGamePanel(resetHeight: false);
+
         SourceInitialized += (_, _) =>
         {
             _hwnd = new WindowInteropHelper(this).Handle;
@@ -51,6 +57,7 @@ public sealed class OverlayWindow : Window
             if (_layoutMode == value) return;
             _layoutMode = value;
             View.LayoutMode = value;
+            View.InvalidateVisual();
             ResizeMode = value ? ResizeMode.CanResizeWithGrip : ResizeMode.NoResize;
             ApplyExStyle();
             if (!value) SaveBounds();
