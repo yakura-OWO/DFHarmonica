@@ -52,9 +52,7 @@ public partial class MainWindow : Window
             view.Input = _input;
         }
         BuildPaletteSwatches();
-        SyncThemeControls();
         DropForeignRecentFiles();
-        RefreshLibrary();
         SystemEvents.UserPreferenceChanged += OnSystemThemeChanged;
 
         SpeedSlider.Value = _settings.Speed;
@@ -84,6 +82,7 @@ public partial class MainWindow : Window
         foreach (var box in HotkeyBoxes)
         {
             box.IsReadOnly = true;
+            InputMethod.SetIsInputMethodEnabled(box, false); // 只用來擷取按鍵，不需要輸入法
             box.PreviewKeyDown += HotkeyBox_PreviewKeyDown;
         }
 
@@ -128,7 +127,11 @@ public partial class MainWindow : Window
 
         // 主視窗在前景時不讀鍵：在主介面打字、點按鈕不該被當成演奏
         bool listen = _settings.InputEnabled && !_overlay.LayoutMode && !IsActive;
-        if (listen) _input.Poll();
+        if (listen)
+        {
+            if (!_wasListening) _input.Flush(); // 停止讀鍵期間按過的鍵不算
+            _input.Poll();
+        }
         else if (_wasListening) _input.Clear();
         _wasListening = listen;
         _engine.Update(dt);
@@ -229,7 +232,7 @@ public partial class MainWindow : Window
         {
             Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true, Verb = "runas" });
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (Win32Exception)
         {
             return; // 使用者在 UAC 視窗按了取消
         }
@@ -1029,7 +1032,13 @@ public partial class MainWindow : Window
     {
         e.Handled = true;
         var box = (TextBox)sender;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        // 輸入法開著時，字母與數字鍵會以 ImeProcessed 回報，真正的按鍵在 ImeProcessedKey
+        var key = e.Key switch
+        {
+            Key.System => e.SystemKey,
+            Key.ImeProcessed => e.ImeProcessedKey,
+            _ => e.Key,
+        };
         var gesture = HotkeyManager.FormatGesture(key, Keyboard.Modifiers);
         if (gesture == null) return;
 

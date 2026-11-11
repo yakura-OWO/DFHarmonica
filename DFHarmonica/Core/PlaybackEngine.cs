@@ -176,6 +176,9 @@ public sealed class PlaybackEngine
                     }
                 }
                 SongTime = next;
+                // 一般模式不會等人：錯過判定範圍的音不再是「下一個音」，否則判定區的提示會一直停在它上面
+                if (!FollowMode)
+                    while (_cursor < Notes.Count && Notes[_cursor].Time < SongTime - HitWindow) _cursor++;
                 if (WaitingNote == null && SongTime > EndTime + 1.0)
                     State = PlayState.Finished;
                 break;

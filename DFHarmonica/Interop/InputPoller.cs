@@ -53,6 +53,15 @@ public sealed class InputPoller
             LanePressed?.Invoke(_lastLane, mods, false);
     }
 
+    /// <summary>
+    /// 重新開始讀鍵前呼叫：把系統記下的「上次讀取後按過」標記讀掉，
+    /// 停止讀鍵期間（例如在主視窗打字）按過的鍵才不會被當成新的按鍵。
+    /// </summary>
+    public void Flush()
+    {
+        foreach (int vk in GameKeyMap.LaneVirtualKeys) Native.GetAsyncKeyState(vk);
+    }
+
     public void Clear()
     {
         Array.Clear(_prev);

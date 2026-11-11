@@ -160,7 +160,7 @@ public static class Loc
         ["voice.plain"] = ("軌 {0} / Ch {1}", "Track {0} / Ch {1}"),
         ["voice.item"] = ("{0}（{1} 音）", "{0} ({1} notes)"),
         ["voice.itemDrum"] = ("{0}（{1} 音，鼓）", "{0} ({1} notes, drums)"),
-        ["overlay.title"] = ("三角洲口琴瀑布提示 - 懸浮窗", "Delta Force Harmonica Guide - Overlay"),
+        ["overlay.title"] = ("三角洲口琴提示 - 懸浮窗", "Delta Force Harmonica Guide - Overlay"),
         ["view.layoutMode"] = ("版面調整模式\n拖曳移動・右下角縮放\n按 {0} 結束", "Layout mode\nDrag to move, resize from the lower-right corner\nPress {0} to finish"),
         ["view.openMidi"] = ("請先開啟 MIDI", "Open a MIDI file first"),
         ["view.start"] = ("按 {0} 開始", "Press {0} to start"),

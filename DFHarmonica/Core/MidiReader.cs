@@ -6,7 +6,6 @@ namespace DFHarmonica.Core;
 public sealed class MidiNote
 {
     public int Pitch { get; init; }
-    public int Velocity { get; init; }
     public long StartTick { get; init; }
     public long EndTick { get; set; }
     public double Start { get; set; }
@@ -36,7 +35,6 @@ public readonly record struct MidiChannelEvent(double Time, int TrackIndex, byte
     public int Kind => Status & 0xF0;
     public int Channel => Status & 0x0F;
     public bool IsNoteOn => Kind == 0x90 && Data2 > 0;
-    public bool IsNoteOff => Kind == 0x80 || (Kind == 0x90 && Data2 == 0);
 }
 
 public sealed class MidiSong
@@ -200,18 +198,21 @@ public static class MidiReader
                 continue;
             }
 
+            if (status >= 0xF0) break; // 其他系統訊息不該出現在 MIDI 檔的音軌裡，檔案損壞
+
             int kind = status & 0xF0;
             int ch = status & 0x0F;
             int dataBytes = kind is 0xC0 or 0xD0 ? 1 : 2;
             if (pos + dataBytes > end) break;
             int a = d[pos];
             int b = dataBytes == 2 ? d[pos + 1] : 0;
+            if (a >= 0x80 || b >= 0x80) break; // 資料位元組最高位元必須是 0，檔案損壞
             pos += dataBytes;
             rawEvents.Add((tick, trackIndex, (byte)status, (byte)a, (byte)b));
 
             if (kind == 0x90 && b > 0)
             {
-                var note = new MidiNote { Pitch = a, Velocity = b, StartTick = tick, EndTick = tick };
+                var note = new MidiNote { Pitch = a, StartTick = tick, EndTick = tick };
                 if (!voices.TryGetValue((trackIndex, ch), out var voice))
                 {
                     voice = new MidiVoice { TrackIndex = trackIndex, Channel = ch };
