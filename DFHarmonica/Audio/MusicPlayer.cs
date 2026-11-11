@@ -43,7 +43,6 @@ public sealed class MusicPlayer : IDisposable
 
     private readonly Func<ClockSnapshot> _clock;
     private readonly MidiOut? _out;
-    private readonly Action<int>? _sink; // 測試用：取代實際的 MIDI 裝置
     private readonly Thread? _thread;
     private readonly object _lock = new();
     private volatile bool _running = true;
@@ -67,20 +66,7 @@ public sealed class MusicPlayer : IDisposable
     /// <summary>除了旋律聲部之外是否還有其他音符可以當伴奏。</summary>
     public bool HasAccompaniment => _config.HasAccompaniment;
 
-    /// <summary>實際使用的模式：沒有伴奏時，「只播伴奏」自動改成「全部聲部」。</summary>
-    public MusicMode EffectiveMode => _config.EffectiveMode;
-
-    public bool Available => _out != null || _sink != null;
-
-    /// <summary>測試用：把 MIDI 訊息送到 <paramref name="sink"/>，不開實際裝置。</summary>
-    public MusicPlayer(Func<ClockSnapshot> clock, Action<int> sink)
-    {
-        _clock = clock;
-        _sink = sink;
-        DeviceName = "test";
-        _thread = new Thread(Run) { IsBackground = true, Name = "MusicPlayer" };
-        _thread.Start();
-    }
+    public bool Available => _out != null;
 
     public MusicPlayer(Func<ClockSnapshot> clock)
     {
@@ -401,9 +387,7 @@ public sealed class MusicPlayer : IDisposable
     {
         try
         {
-            int msg = status | (d1 << 8) | (d2 << 16);
-            if (_sink != null) _sink(msg);
-            else _out?.Send(msg);
+            _out?.Send(status | (d1 << 8) | (d2 << 16));
         }
         catch (MmException)
         {

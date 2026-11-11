@@ -5,8 +5,9 @@ using NAudio.Wave.SampleProviders;
 namespace DFHarmonica.Audio;
 
 /// <summary>
-/// 按鍵音效（類似 osu! 的 hitsound）。開一條低延遲的 WASAPI 輸出持續運作，
+/// 按鍵音效（類似 osu! 的 hitsound）。用一條低延遲的 WASAPI 輸出，
 /// 按鍵時把預先合成好的「趴」聲丟進混音器，連按時可以互相疊加。
+/// 輸出只在 <see cref="KeepReady"/> 為 true 時持續運作，其餘時間播完就停。
 /// </summary>
 public sealed class HitSoundPlayer : IDisposable
 {
@@ -25,10 +26,9 @@ public sealed class HitSoundPlayer : IDisposable
     {
         try
         {
-            _mixer = new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 2)) { ReadFully = true };
+            _mixer = new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 2));
             _output = new WasapiOut(AudioClientShareMode.Shared, true, 20);
             _output.Init(_mixer);
-            _output.Play();
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException
                                        or ArgumentException)
@@ -39,10 +39,37 @@ public sealed class HitSoundPlayer : IDisposable
         }
     }
 
+    /// <summary>
+    /// true：輸出持續運作（沒聲音時送靜音），按鍵音效不會有啟動延遲；演奏時使用。
+    /// false：沒有聲音要播時輸出自己停下來，不佔用音訊裝置。
+    /// </summary>
+    public bool KeepReady
+    {
+        set
+        {
+            if (_mixer == null) return;
+            _mixer.ReadFully = value;
+            if (value) Start();
+        }
+    }
+
     public void Play()
     {
         if (_mixer == null || Volume <= 0) return;
         _mixer.AddMixerInput(new OneShot(_clap, (float)Volume, _mixer.WaveFormat));
+        Start();
+    }
+
+    private void Start()
+    {
+        try
+        {
+            if (_output!.PlaybackState != PlaybackState.Playing) _output.Play();
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            // 音訊裝置被拔除或切換時略過這一聲
+        }
     }
 
     public void Dispose() => _output?.Dispose();
