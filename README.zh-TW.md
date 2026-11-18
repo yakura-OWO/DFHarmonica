@@ -34,7 +34,7 @@ DFHarmonica 會在遊戲的口琴面板正上方疊一個透明懸浮窗，依 M
 
 ## 快速開始
 
-1. 到 [Releases](https://github.com/yakura-OWO/Delta-Force_-harmonica_GUI/releases) 下載 zip 並解壓縮。如果還沒有可下載的版本，請參考[從原始碼編譯](#從原始碼編譯)。
+1. 到 [Releases](https://github.com/yakura-OWO/DFHarmonica/releases) 下載 zip 並解壓縮。如果還沒有可下載的版本，請參考[從原始碼編譯](#從原始碼編譯)。
 2. 執行 `DFHarmonica.exe`。
 3. 到「曲庫」頁匯入 MIDI，或把 `.mid` 檔拖進視窗。
 4. 在遊戲中拿出口琴。懸浮窗沒對齊時，按「對齊遊戲面板」，再用「調整版面」（F7）微調。
@@ -103,11 +103,11 @@ DFHarmonica 會在遊戲的口琴面板正上方疊一個透明懸浮窗，依 M
 需求：Windows、[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。
 
 ```bash
-git clone https://github.com/yakura-OWO/Delta-Force_-harmonica_GUI.git
+git clone https://github.com/yakura-OWO/DFHarmonica.git
 ```
 
 ```bash
-cd Delta-Force_-harmonica_GUI
+cd DFHarmonica
 ```
 
 ```bash

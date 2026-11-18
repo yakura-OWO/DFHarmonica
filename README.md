@@ -34,7 +34,7 @@ DFHarmonica places a transparent overlay directly above the game's harmonica pan
 
 ## Quick start
 
-1. Download a zip from [Releases](https://github.com/yakura-OWO/Delta-Force_-harmonica_GUI/releases) and extract it. If no release is available yet, see [Building from source](#building-from-source).
+1. Download a zip from [Releases](https://github.com/yakura-OWO/DFHarmonica/releases) and extract it. If no release is available yet, see [Building from source](#building-from-source).
 2. Run `DFHarmonica.exe`.
 3. Import a MIDI file on the **Library** page, or drag a `.mid` file into the window.
 4. Equip the harmonica in the game. If the overlay is misaligned, click **Align to game panel**, then fine-tune it with **Adjust layout** (F7).
@@ -103,11 +103,11 @@ This is an unofficial, fan-made tool and is not affiliated with *Delta Force* or
 Requirements: Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 ```bash
-git clone https://github.com/yakura-OWO/Delta-Force_-harmonica_GUI.git
+git clone https://github.com/yakura-OWO/DFHarmonica.git
 ```
 
 ```bash
-cd Delta-Force_-harmonica_GUI
+cd DFHarmonica
 ```
 
 ```bash
