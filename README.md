@@ -90,9 +90,9 @@ You can change these on the **Settings** page.
 - Only one copy of the program runs at a time. Starting it again shows a notice and exits.
 - Chords keep only their highest note. If the melody is not in the voice with the most notes, switch voices manually.
 
-## AI-generated code
+## About AI assistance
 
-All of the program code in this project was written by AI, working from the author's instructions. Read the code and judge it for yourself before relying on it.
+This project was built with AI assistance. The author set the requirements, tested the program, and decided its direction, and AI wrote the code. If you find a problem, feel free to report it.
 
 ## Disclaimer
 
